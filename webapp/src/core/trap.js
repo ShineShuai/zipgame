@@ -58,19 +58,19 @@ export const SIZE_GRADE_CAP = { 5: 2, 6: 3 };
 // <TRAP_MODEL>
 export const TRAP_MODEL = {
   features: ['trapMax', 'trapTop3', 'altFrac', 'lTr'],
-  mean: { trapMax: 7.2613, trapTop3: 15.1968, altFrac: 0.5369, lTr: 4.9633 },
-  sd: { trapMax: 3.6921, trapTop3: 7.115, altFrac: 0.0839, lTr: 2.6992 },
-  w: { trapMax: 0.0658, trapTop3: 0.3098, altFrac: -0.2574, lTr: 0.2648 },
-  b: 1.9363,
-  cuts: [0.9428, 1.4939, 2.045, 2.596, 3.1471],
+  mean: { trapMax: 7.5755, trapTop3: 15.6752, altFrac: 0.5304, lTr: 4.9849 },
+  sd: { trapMax: 3.6971, trapTop3: 6.9723, altFrac: 0.0824, lTr: 2.5943 },
+  w: { trapMax: 0.0134, trapTop3: 0.3526, altFrac: -0.2289, lTr: 0.2475 },
+  b: 1.9487,
+  cuts: [1.0026, 1.5056, 2.0085, 2.5114, 3.0144],
   fit: {
-    n: 161,
-    of: 161,
+    n: 188,
+    of: 188,
     lambda: 10,
-    looRho: 0.58,
-    looMae: 0.92,
+    looRho: 0.54,
+    looMae: 1.02,
     cuts: 'anchors',
-    looAnchors: { easy: [1, 17], hard3: [17, 21], hard4: [9, 21] },
+    looAnchors: { easy: [2, 17], hard3: [19, 24], hard4: [8, 24] },
   },
 };
 // </TRAP_MODEL>
