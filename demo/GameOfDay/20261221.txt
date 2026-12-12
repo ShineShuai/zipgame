@@ -1,0 +1,12 @@
+# Zip Puzzle — plain text format
+# size N
+# checkpoints r,c=n ...   (0-based row/col)
+# walls T,r,c ...        (T = H or V; H spans (r,c)-(r+1,c); V spans (r,c)-(r,c+1))
+# play_time_s 101.3
+# gotd 8198301a82f9 gen a6-2f308b9d made-for 20261210 model-grade 3 score 2.529
+# seed 2787198223: grade 4 (target 3+, inside the margin), 9 walls, 15 checkpoints, 0.3 s, 20 changes, 1 tries
+# gen a6-c869d84b: node tools/gen-target.mjs --size 10 --grade 3 --at-least --margin 0.5 --retries 12 --seed 2787198223
+# review human 1.5 unsure solved yes takebacks 138
+size 10
+checkpoints 0,5=15 0,6=12 0,8=10 2,5=13 2,9=9 3,3=3 3,7=11 4,2=1 5,1=14 5,4=4 5,5=7 6,1=6 6,8=8 7,2=2 8,3=5
+walls V,0,2 H,0,4 H,2,6 V,3,5 H,6,6 V,7,4 V,7,6 H,7,8 H,8,8
