@@ -8,7 +8,7 @@ import { generateTwoPaths, TWOPATHS_SIZES } from '../../core/gen/twopaths.js';
 import { generatePentagon, PENTAGON_SIZES } from '../../core/gen/pentagon.js';
 import { isPentagon } from '../../core/pentagon.js';
 import { PLAY_MAX_CELLS, PLAY_MIN_CELLS } from '../../core/solid/balls.js';
-import { SOLID_KINDS, SOLID_SIZES, stageOf } from '../../features/solid-release.js';
+import { SOLID_KINDS, SOLID_SIZES } from '../../features/solid-release.js';
 
 // The puzzle variants of the play app, one entry each. Everything that differs between variants
 // is read from here (the menu tiles, the generator, the texts, the lucky game), so a new variant
@@ -148,7 +148,7 @@ export const SOLID_LUCKY = {
 
 // What the unlock feature (features/unlock.js) needs of each solid kind. `release` is
 // releaseDays(SOLID_RELEASE) (null: not released, so the kind is never in the lucky
-// game). Size 2 of the tetra is open to everyone from the first day, so a locked
+// game). The basic puzzle (tetra of size 2) opens by date, so a locked
 // tetra is played at 3 or 4; once unlocked it draws from every size, a ball from
 // every playable board.
 export const solidDefs = release =>
@@ -158,7 +158,6 @@ export const solidDefs = release =>
     from: release ? release.first : null,
     locked: SOLID_LUCKY[kind],
     pool: kind === 'ball' ? [{ min: PLAY_MIN_CELLS, max: PLAY_MAX_CELLS }] : SOLID_SIZES[kind],
-    open: day => stageOf(kind, day, release) === 'all',
   }));
 
 // What the unlock feature (features/unlock.js) needs of each variant: the sizes of its

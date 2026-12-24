@@ -106,23 +106,23 @@ export const THEMES = {
 
 // Release of the solid puzzles in the play app (src/features/solid-release.js).
 // Dates are UTC days, YYYYMMDD.
-//   first   the day the first solid puzzle goes live: from then on everyone sees the
-//           tetrahedron of size 2 (and no other solid). null = not released yet
-//           (hold V still shows the solid card, for testing). It is also the reference day
-//           of the happiest-day gift (src/core/gift.js): null = no gift; the first gift is
-//           in the month after the month of `first`. Do not change it after the launch,
-//           or the gift days move.
-//   tetra   days after `first` on which every tetrahedron size is open to everyone
-//   cube    days after `first` on which the cube is open to everyone
-//   ball    days after `first` on which the ball is open to everyone
-// A kind that is not open to everyone yet can be won early in the lucky game, but
-// only by a player who has unlocked every flat variant; from `first` on, the solid
-// kinds are in the lucky game's list for those players.
+//   first   the day the first solid puzzle goes live. null = not released yet (hold V still
+//           shows the solid card, for testing). It is also the reference day of the
+//           happiest-day gift (src/core/gift.js): null = no gift; the first gift is in the
+//           month after the month of `first`. Do not change it after the launch, or the gift
+//           days move.
+//   yearly  the later days with the lunar date of `first` (10th month, day 23), ascending.
+//           Add years before the list runs out.
+// On `first` and on each `yearly` day the basic 3D puzzle (tetrahedron of size 2) opens to
+// every player first seen on or before that day, and stays open. Everything else 3D is won
+// in the lucky game, by a player who has unlocked every flat variant.
 export const SOLID_RELEASE = {
   first: 20261201,
-  tetra: 7,
-  cube: 360,
-  ball: 720,
+  yearly: [
+    20271120, 20281208, 20291128, 20301118, 20311207, 20321125, 20331114, 20341203, 20351122,
+    20361210, 20371129, 20381119, 20391208, 20401127, 20411116, 20421205, 20431124, 20441211,
+    20451201, 20461120,
+  ],
 };
 
 // Champion rewards (features/champ.js, core/champ-seal.js): beat 100% of the players on the live

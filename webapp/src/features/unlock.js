@@ -13,25 +13,25 @@ import { utcDayNumber } from './daily.js';
 // State, under UNLOCK_KEY: { v, unlocked: { id: day }, tokens (unlock chances), choices (streak
 //   rewards still to pick), played: [offers started, by lucky day, the latest few], active: null |
 //   { id, size, day, offer, holder } } (active: the game in progress; a stored one means the page
-//   was closed during the game: abandoned).
-// `defs` is [{ id, locked, pool, solid?, from?, open? }] (apps/play/variants.js
+//   was closed during the game: abandoned), since (the day this player was first seen; 0 in a
+//   record older than the field) }.
+// `defs` is [{ id, locked, pool, solid?, from? }] (apps/play/variants.js
 // luckyDefs): the sizes the lucky game of a locked variant may have, and those it may
 // have once the variant is unlocked. The solid kinds are in the lucky game's list,
 // and count for "all unlocked", only when every flat variant is unlocked and their
-// `from` day (a UTC day number; null = never) has come. `open(day)` says the kind is
-// open to everyone that day (its release), which counts as unlocked without the
-// player's own unlock.
+// `from` day (a UTC day number; null = never) has come.
 export const UNLOCK_KEY = 'zip_unlock',
   VERSION = 1,
   PLAYED_KEPT = 8;
 
-export const fresh = () => ({
+export const fresh = (since = 0) => ({
   v: VERSION,
   unlocked: {},
   tokens: 0,
   choices: 0,
   played: [],
   active: null,
+  since,
 });
 
 const isCount = x => Number.isInteger(x) && x >= 0;
@@ -67,6 +67,7 @@ export function sanitize(c, ids) {
     choices: c.choices,
     played: played.slice(-PLAYED_KEPT),
     active: null,
+    since: isCount(c.since) ? c.since : 0,
   };
 }
 
@@ -83,17 +84,12 @@ export function createUnlock(storage, defs, now = () => new Date(), sync = null)
       /* ignore */
     }
   };
-  // Unlocked by the player, or open to everyone today (a solid kind after its release).
   const group = () => {
     if (!s || !sync) return s;
     const g = sync.view(UNLOCK_KEY, s);
     return g === s ? s : { ...g, active: s.active }; // a game in progress belongs to its device
   };
-  const isUnlocked = id => {
-    if (!s) return false;
-    const def = defs.find(d => d.id === id);
-    return group().unlocked[id] !== undefined || Boolean(def?.open?.(today()));
-  };
+  const isUnlocked = id => Boolean(s) && group().unlocked[id] !== undefined;
   // The variants the lucky game draws from and "all unlocked" looks at.
   const live = () => {
     const flat = defs.filter(d => !d.solid);
@@ -140,10 +136,12 @@ export function createUnlock(storage, defs, now = () => new Date(), sync = null)
       } catch {
         /* fall through */
       }
-      s = fresh();
+      s = fresh(today());
       await save();
     },
     unlocked: isUnlocked,
+    // the day this player (any device of the group) was first seen; undefined before init()
+    since: () => group()?.since,
     allUnlocked: all,
     view,
     async addChoice() {

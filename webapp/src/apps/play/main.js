@@ -18,6 +18,8 @@ import { bindModal, copyText } from '../../ui/modal.js';
 import { touchUI, openSheet, installPeek } from '../../ui/info.js';
 import { initTheme, themeName, themes } from '../../ui/theme.js';
 import { createSolidPlay } from './solid.js';
+import { basicOpen } from '../../features/solid-release.js';
+import { maskTile } from './mask.js';
 import { isPentagon } from '../../core/pentagon.js';
 import { hintTwo } from '../../features/twopaths-play.js';
 import { PLAY_VARIANTS, luckyDefs } from './variants.js';
@@ -40,7 +42,7 @@ import {
   sizeOptionsHtml,
   storageNoteText,
   typeCaptionHtml,
-  typeShown,
+  typeRevealed,
 } from './menu.js';
 import { genNoticeHtml, paintGenerating, renderGenerating } from './generating.js';
 import { hintShown, renderGame } from './game-view.js';
@@ -151,8 +153,7 @@ const solid = createSolidPlay({
   stopTimer,
   randomSeed,
   openExport,
-  release: solidRelease,
-  today: dayNo,
+  basic: () => basicOpen(unlock?.since(), dayNo(), solidRelease),
   unlocked: kind => Boolean(unlock?.unlocked(kind)),
   luckyHtml: luckyGameHtml,
   luckySolved: finishLucky,
@@ -394,7 +395,7 @@ function setDevReveal(on) {
   if (coopCard) coopCard.style.display = coopShown() ? '' : 'none';
   for (const { id } of PLAY_VARIANTS) {
     const tile = $('variantOpt-' + id);
-    if (tile) tile.style.display = typeShown(id) ? '' : 'none';
+    if (tile) maskTile(tile, !typeRevealed(id), t('menu.locked'));
   }
   const shown = S.screen === 'game' && S.isGotd ? store.attemptOn(S.gotdDate) : store.attempt(),
     st = shown?.stats;
