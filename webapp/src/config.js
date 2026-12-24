@@ -111,18 +111,12 @@ export const THEMES = {
 //           happiest-day gift (src/core/gift.js): null = no gift; the first gift is in the
 //           month after the month of `first`. Do not change it after the launch, or the gift
 //           days move.
-//   yearly  the later days with the lunar date of `first` (10th month, day 23), ascending.
-//           Add years before the list runs out.
-// On `first` and on each `yearly` day the basic 3D puzzle (tetrahedron of size 2) opens to
-// every player first seen on or before that day, and stays open. Everything else 3D is won
-// in the lucky game, by a player who has unlocked every flat variant.
+// On `first`, and every year on its lunar date (10th month, day 23), the basic 3D puzzle
+// (tetrahedron of size 2) opens to every player first seen by then, and stays open.
+// Everything else 3D is won in the lucky game, by a player who has unlocked every flat
+// variant. Players from before this rule keep every tetrahedron size.
 export const SOLID_RELEASE = {
   first: 20261201,
-  yearly: [
-    20271120, 20281208, 20291128, 20301118, 20311207, 20321125, 20331114, 20341203, 20351122,
-    20361210, 20371129, 20381119, 20391208, 20401127, 20411116, 20421205, 20431124, 20441211,
-    20451201, 20461120,
-  ],
 };
 
 // Champion rewards (features/champ.js, core/champ-seal.js): beat 100% of the players on the live

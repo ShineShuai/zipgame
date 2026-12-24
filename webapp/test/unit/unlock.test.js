@@ -693,7 +693,7 @@ test(
 );
 
 // ---------- the release of the 3D puzzles (features/solid-release.js) ----------
-const RELEASE = { first: 20261201, yearly: [20271120] };
+const RELEASE = { first: 20261201 };
 
 test('solid release: dates, and who the basic puzzle is open to', FAST, () => {
   assert.deepStrictEqual(dayOfYmd(20261201), Date.UTC(2026, 11, 1) / 86400000);
@@ -702,15 +702,14 @@ test('solid release: dates, and who the basic puzzle is open to', FAST, () => {
   }
   assert.deepStrictEqual(releaseDays(null), null);
   assert.deepStrictEqual(releaseDays({ ...RELEASE, first: null }), null);
-  for (const yearly of [[20261201], [20271120, 20270101]]) {
-    assert.throws(() => releaseDays({ ...RELEASE, yearly }), RangeError);
-  }
   const rel = releaseDays(RELEASE);
-  const [first, next] = rel.openings;
+  const first = rel.first;
+  const next = dayOfYmd(20271120); // lunar 10/23 a year on
   const open = (since, day) => basicOpen(since, day, rel);
   assert.deepStrictEqual([open(0, first - 1), open(0, first)], [false, true], 'older records');
   assert.deepStrictEqual([open(first, first), open(first + 1, next - 1)], [true, false]);
   assert.deepStrictEqual([open(first + 1, next), open(next + 1, next + 99)], [true, false]);
+  assert.deepStrictEqual([open(next + 1, dayOfYmd(20281208))], [true], 'the year after');
   assert.deepStrictEqual([open(undefined, next), basicOpen(0, next, null)], [false, false]);
   releaseDays(SOLID_RELEASE); // the shipped config is valid
 });
@@ -765,6 +764,7 @@ const saved = (unlocked, tokens = 0) =>
       choices: 0,
       played: [],
       active: null,
+      since: 1, // not a player from before the yearly opening
     }),
   });
 // how many variants the lucky game draws from, and the game it started
@@ -834,6 +834,19 @@ test('solid unlock: a chance on a 3D kind unlocks it for good, early', FAST, asy
   );
 });
 
+test('unlock: a player from before the yearly opening keeps the tetrahedron', FAST, async () => {
+  for (const [since, kept] of [
+    [undefined, true],
+    [solidRel.first + 1, false],
+  ]) {
+    const record = { v: 1, unlocked: {}, tokens: 0, choices: 0, since };
+    const store = memory({ [UNLOCK_KEY]: JSON.stringify(record) });
+    const u = createUnlock(store, withSolid, at(solidRel.first + 20));
+    await u.init();
+    assert.deepStrictEqual([u.unlocked('tetra'), u.unlocked('cube')], [kept, false]);
+  }
+});
+
 test('unlock: since is the first day seen, 0 for an older record', FAST, async () => {
   const store = memory();
   for (const [day, what] of [
@@ -844,7 +857,8 @@ test('unlock: since is the first day seen, 0 for an older record', FAST, async (
     await u.init();
     assert.deepStrictEqual(u.since(), 100, what);
   }
-  const old = createUnlock(saved({}), flatDefs, at(100));
+  const record = JSON.stringify({ v: 1, unlocked: {}, tokens: 0, choices: 0 });
+  const old = createUnlock(memory({ [UNLOCK_KEY]: record }), flatDefs, at(100));
   await old.init();
   assert.deepStrictEqual(old.since(), 0);
 });

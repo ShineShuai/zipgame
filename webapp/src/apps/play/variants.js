@@ -8,7 +8,7 @@ import { generateTwoPaths, TWOPATHS_SIZES } from '../../core/gen/twopaths.js';
 import { generatePentagon, PENTAGON_SIZES } from '../../core/gen/pentagon.js';
 import { isPentagon } from '../../core/pentagon.js';
 import { PLAY_MAX_CELLS, PLAY_MIN_CELLS } from '../../core/solid/balls.js';
-import { SOLID_KINDS, SOLID_SIZES } from '../../features/solid-release.js';
+import { BASIC_KIND, SOLID_KINDS, SOLID_SIZES } from '../../features/solid-release.js';
 
 // The puzzle variants of the play app, one entry each. Everything that differs between variants
 // is read from here (the menu tiles, the generator, the texts, the lucky game), so a new variant
@@ -156,6 +156,7 @@ export const solidDefs = release =>
     id: kind,
     solid: true,
     from: release ? release.first : null,
+    kept: kind === BASIC_KIND,
     locked: SOLID_LUCKY[kind],
     pool: kind === 'ball' ? [{ min: PLAY_MIN_CELLS, max: PLAY_MAX_CELLS }] : SOLID_SIZES[kind],
   }));

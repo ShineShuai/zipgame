@@ -36,7 +36,8 @@ Standard is the base game; every other type changes one rule and has its own gen
 Standard is open from the start. The other flat types unlock one by one as a player plays; until then
 their tiles show the icon and a "?". The smallest tetrahedron opens by date (`SOLID_RELEASE` in
 [`webapp/src/config.js`](webapp/src/config.js)): on 2026-12-01 and, for players who came later, on the
-same lunar date (10th month, day 23) of a following year. All other solids are won in the lucky game.
+same lunar date (10th month, day 23) of a following year. All other solids are won in the lucky game. Players from before this rule keep every
+tetrahedron size.
 
 ## Quick start
 

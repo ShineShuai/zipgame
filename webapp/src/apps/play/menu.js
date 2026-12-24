@@ -3,7 +3,7 @@ import { generationWhere } from './gen-runner.js';
 import { RAMP, FREEZE_EVERY, FREEZE_MAX, HEAL_DAYS } from '../../features/streak.js';
 import { dateLabel } from '../../features/share.js';
 import { variantIcon, cardIcon, kindTabInner, KIND_TABS_FX } from './icons.js';
-import { maskedAttrs, maskedClass, maskedMark } from './mask.js';
+import { cubeMark, flatMark, maskedAttrs, maskedClass } from './mask.js';
 import { PLAY_VARIANTS, sizesFor, nearestSize } from './variants.js';
 import { SOLID_KINDS } from '../../features/solid-release.js';
 import { BEHAVIOUR } from '../../config.js';
@@ -51,7 +51,7 @@ function variantPickerHtml() {
             ${variantIcon(mode)}
             <span class="variant-name">${t('mode.' + mode)}</span>
             <span class="variant-tag">${t('mode.' + mode + 'Tag')}</span>
-            ${maskedMark}
+            ${flatMark}
           </span>
           <span class="variant-rules" id="variantRules-${mode}" role="tooltip"><b class="pop-title">${t('mode.' + mode)}</b>${t('mode.' + mode + 'Rules')}</span>
         </label>`;
@@ -209,16 +209,32 @@ export const typeCaptionHtml = mode =>
   `<b>${t('mode.' + mode)}</b> — ${t('mode.' + mode + 'Tag')}` +
   ` <button type="button" class="link-btn rules-link" data-rules="variantRules-${mode}">${t('menu.rulesLink')}</button>`;
 
-// Flat | 3D: the 3D tab is masked until a kind is unlocked or open (solid.available(), or V held).
+// Flat | 3D: until a kind is unlocked or open (solid.available(), or V held) the 3D tab is a "?"
+// cube and Flat reads 2D, a clue to what it hides.
 // Free play and the 3D card are two panes of one column; the tabs sit over the right end of the card head.
+const flatTabKey = () => (solid.available() ? 'menu.tabFlat' : 'menu.tabFlatLocked');
+
+// A tap on a masked tile or tab says how to get it, in the caption under the tiles.
+export function showLockedHint(el) {
+  const flatDone = PLAY_VARIANTS.every(v => isUnlocked(v.id));
+  const text =
+    flatDone || el.id.startsWith('variantOpt-')
+      ? t('menu.lockedHint')
+      : t('menu.lockedAfterHint', t(flatTabKey()));
+  const caption = el.closest('.card, .play-col')?.querySelector('.menu-caption');
+  if (caption) caption.textContent = text;
+  el.classList.remove('hinted');
+  void el.offsetWidth; // restarts the wiggle
+  el.classList.add('hinted');
+}
 function playColumnHtml() {
   const solidOn = solid.available();
   const flat = !solidOn || S.menuTab !== '3d';
-  const tab = (id, label, on, attrs = '') =>
-    `<button type="button" role="tab" id="tab-${id}" aria-selected="${on}" aria-controls="pane-${id}" data-tab="${id}"${attrs}>${kindTabInner(id, label)}</button>`;
+  const tab = (id, inner, on, attrs = '') =>
+    `<button type="button" role="tab" id="tab-${id}" aria-selected="${on}" aria-controls="pane-${id}" data-tab="${id}"${attrs}>${inner}</button>`;
   const solidTab = solidOn
-    ? tab('3d', t('menu.tabSolid'), !flat)
-    : tab('3d', maskedMark, false, maskedAttrs(true, t('menu.locked')));
+    ? tab('3d', kindTabInner('3d', t('menu.tabSolid')), !flat)
+    : tab('3d', cubeMark, false, ` aria-disabled="true" aria-label="${t('menu.locked')}"`);
   const solidPane = solidOn
     ? `<div class="tab-pane" id="pane-3d" role="tabpanel" aria-labelledby="tab-3d"${flat ? ' hidden' : ''}>${solid.cardHtml()}</div>`
     : '';
@@ -228,7 +244,7 @@ function playColumnHtml() {
   S.tabFrom = null;
   return `
       <div class="play-col has-tabs">
-        <div class="play-tabs${from}" role="tablist" aria-label="${t('menu.tabs')}">${tab('flat', t('menu.tabFlat'), flat)}${solidTab}${KIND_TABS_FX}</div>
+        <div class="play-tabs${from}" role="tablist" aria-label="${t('menu.tabs')}">${tab('flat', kindTabInner('flat', t(flatTabKey())), flat)}${solidTab}${KIND_TABS_FX}</div>
         <div class="tab-pane" id="pane-flat" role="tabpanel" aria-labelledby="tab-flat"${flat ? '' : ' hidden'}>${freePlayCardHtml()}</div>
         ${solidPane}
       </div>`;

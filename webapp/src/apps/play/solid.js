@@ -46,7 +46,7 @@ import {
   SOLID_KINDS,
   SOLID_SIZES,
 } from '../../features/solid-release.js';
-import { maskTile, maskedAttrs, maskedClass, maskedMark } from './mask.js';
+import { cubeMark, maskTile, maskedAttrs, maskedClass } from './mask.js';
 import { actionIcon, cardIcon, variantIcon } from './icons.js';
 import { edgeVelocity, fitCamera, isZoomed, viewBoxAttr, viewOf } from '../../view/camera.js';
 import { classifyPair, createRouter } from './gesture.js';
@@ -185,7 +185,7 @@ export function createSolidPlay(app) {
             ${variantIcon(kind)}
             <span class="variant-name">${t(`mode.${kind}`)}</span>
             <span class="variant-tag">${t(`mode.${kind}Tag`)}</span>
-            ${maskedMark}
+            ${cubeMark}
           </span>
           <span class="variant-rules" id="solidRules-${kind}" role="tooltip">
             ${t(`mode.${kind}Rules`)}

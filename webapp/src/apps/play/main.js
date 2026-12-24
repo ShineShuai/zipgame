@@ -43,6 +43,7 @@ import {
   storageNoteText,
   typeCaptionHtml,
   typeRevealed,
+  showLockedHint,
 } from './menu.js';
 import { genNoticeHtml, paintGenerating, renderGenerating } from './generating.js';
 import { hintShown, renderGame } from './game-view.js';
@@ -195,6 +196,12 @@ function attachHandlers() {
       if (!touchUI()) closeRules();
     });
     opt.addEventListener('click', e => {
+      if (opt.classList.contains('variant-masked')) {
+        e.stopPropagation();
+        closeRules();
+        showLockedHint(opt);
+        return;
+      }
       if (touchUI()) {
         if (e.target.closest('#rulesTip')) {
           e.stopPropagation();
@@ -228,6 +235,7 @@ function attachHandlers() {
   });
   document.querySelectorAll('[data-tab]').forEach(b => {
     b.onclick = () => {
+      if (b.getAttribute('aria-disabled')) return showLockedHint(b);
       S.tabFrom = S.menuTab;
       S.menuTab = b.dataset.tab;
       render();

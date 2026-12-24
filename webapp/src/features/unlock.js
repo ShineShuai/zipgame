@@ -15,7 +15,7 @@ import { utcDayNumber } from './daily.js';
 //   { id, size, day, offer, holder } } (active: the game in progress; a stored one means the page
 //   was closed during the game: abandoned), since (the day this player was first seen; 0 in a
 //   record older than the field) }.
-// `defs` is [{ id, locked, pool, solid?, from? }] (apps/play/variants.js
+// `defs` is [{ id, locked, pool, solid?, from?, kept? }] (apps/play/variants.js
 // luckyDefs): the sizes the lucky game of a locked variant may have, and those it may
 // have once the variant is unlocked. The solid kinds are in the lucky game's list,
 // and count for "all unlocked", only when every flat variant is unlocked and their
@@ -89,7 +89,15 @@ export function createUnlock(storage, defs, now = () => new Date(), sync = null)
     const g = sync.view(UNLOCK_KEY, s);
     return g === s ? s : { ...g, active: s.active }; // a game in progress belongs to its device
   };
-  const isUnlocked = id => Boolean(s) && group().unlocked[id] !== undefined;
+  // Unlocked by the player, or kept: a player from before the yearly opening (since 0) had every
+  // size of a `kept` kind from its release, and keeps it.
+  const isUnlocked = id => {
+    if (!s) return false;
+    const { unlocked, since } = group();
+    if (unlocked[id] !== undefined) return true;
+    const def = defs.find(d => d.id === id);
+    return since === 0 && Boolean(def?.kept) && def.from !== null && def.from <= today();
+  };
   // The variants the lucky game draws from and "all unlocked" looks at.
   const live = () => {
     const flat = defs.filter(d => !d.solid);

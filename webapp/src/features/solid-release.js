@@ -1,9 +1,9 @@
 // When the basic 3D puzzle opens without the lucky game (config.js SOLID_RELEASE). Pure: the
 // days are UTC day numbers (features/daily.js utcDayNumber), nothing is stored.
 //
-// It opens on `first` and on each `yearly` day (the same lunar date in later years), to every
-// player first seen on or before that day (features/unlock.js since()), and stays open. Every
-// other 3D puzzle is unlocked in the lucky game only, once every flat variant is unlocked
+// It opens on `first` and on each later day with the lunar (Chinese calendar) date of `first`,
+// to every player first seen on or before that day (features/unlock.js since()), and stays open.
+// Every other 3D puzzle is unlocked in the lucky game only, once every flat variant is unlocked
 // (features/unlock.js). Before `first` no solid puzzle is shown (hold V still shows the card).
 import { SOLID_KINDS } from '../core/solid/kinds.js';
 
@@ -28,19 +28,43 @@ export function dayOfYmd(ymd) {
   return day;
 }
 
-// The config -> { first, openings }: day numbers, `openings` being `first` and the yearly days;
-// null when `first` is unset (nothing is released). Throws on a bad value.
+// The config -> { first }, a day number; null when unset (nothing is released). Throws on a bad
+// value.
 export function releaseDays(cfg) {
   if (!cfg || cfg.first === null || cfg.first === undefined) {
     return null;
   }
-  const openings = [cfg.first, ...(cfg.yearly ?? [])].map(dayOfYmd);
-  if (openings.some((day, i) => i > 0 && day <= openings[i - 1])) {
-    throw new RangeError('SOLID_RELEASE.yearly: dates must ascend, after `first`');
+  return { first: dayOfYmd(cfg.first) };
+}
+
+let lunar; // the formatter, made on first use
+// The lunar month and day of a UTC day, as a text to compare; null when the engine has no
+// Chinese calendar (it would silently answer in the Gregorian one).
+export function lunarDate(day) {
+  lunar ??= new Intl.DateTimeFormat('en-u-ca-chinese', {
+    timeZone: 'UTC',
+    month: 'numeric',
+    day: 'numeric',
+  });
+  const known = lunar.resolvedOptions().calendar === 'chinese';
+  return known ? lunar.format(day * 86400000) : null;
+}
+
+// A lunar date comes back within a lunar leap year.
+const LUNAR_YEAR_MAX = 385;
+const openings = new Map(); // 'first:since' -> the day it opens for that player
+function openingDay(since, first) {
+  if (since <= first) return first;
+  const key = `${first}:${since}`;
+  if (!openings.has(key)) {
+    const wanted = lunarDate(first);
+    let day = since;
+    while (day <= since + LUNAR_YEAR_MAX && lunarDate(day) !== wanted) day++;
+    openings.set(key, wanted && day <= since + LUNAR_YEAR_MAX ? day : Infinity);
   }
-  return { first: openings[0], openings };
+  return openings.get(key);
 }
 
 // Whether the basic 3D puzzle is open on `day` to a player first seen on `since`.
 export const basicOpen = (since, day, rel) =>
-  Boolean(rel?.openings.some(opening => opening >= since && opening <= day));
+  Boolean(rel) && since !== undefined && day >= openingDay(since, rel.first);
