@@ -3,6 +3,7 @@ import { generationWhere } from './gen-runner.js';
 import { RAMP, FREEZE_EVERY, FREEZE_MAX, HEAL_DAYS } from '../../features/streak.js';
 import { dateLabel } from '../../features/share.js';
 import { variantIcon, cardIcon, kindTabInner, KIND_TABS_FX } from './icons.js';
+import { cubeMark, flatMark, maskedAttrs, maskedClass } from './mask.js';
 import { PLAY_VARIANTS, sizesFor, nearestSize } from './variants.js';
 import { SOLID_KINDS } from '../../features/solid-release.js';
 import { BEHAVIOUR } from '../../config.js';
@@ -33,23 +34,24 @@ import { giftBoxHtml, giftOf, noteGiftShown } from './gift-ui.js';
 
 // Radio tiles, each an icon of the board it plays (full square, square with holes, ...), a name and a tagline.
 // Native radios: keyboard (arrows), screen readers and touch work without extra code; css/play.css draws the state.
-// A locked variant is in the markup from the start (setDevReveal shows it while V is held, dashed and marked with a
-// lock); once it has been picked it stays until the page is reloaded.
+// A locked variant is masked (mask.js): icon only. setDevReveal unmasks it while V is held, dashed and marked with a
+// lock; once it has been picked it stays unmasked until the page is reloaded.
 const isUnlocked = mode => mode === 'standard' || Boolean(unlock?.unlocked(mode));
-export const typeShown = mode => isUnlocked(mode) || S.showDev || S.mode === mode;
+export const typeRevealed = mode => isUnlocked(mode) || S.showDev || S.mode === mode;
 
 function variantPickerHtml() {
   const tiles = ['standard', ...PLAY_VARIANTS.map(v => v.id)].map(mode => {
     const checked = mode === S.mode ? ' checked' : '';
     const locked = isUnlocked(mode) ? '' : ' variant-locked';
-    const style = typeShown(mode) ? '' : ' style="display:none"';
+    const masked = !typeRevealed(mode);
     return `
-        <label class="variant-opt${locked}" id="variantOpt-${mode}"${style}>
-          <input type="radio" name="variant" value="${mode}" aria-describedby="variantRules-${mode}"${checked}>
+        <label class="variant-opt${locked}${maskedClass(masked)}" id="variantOpt-${mode}">
+          <input type="radio" name="variant" value="${mode}" aria-describedby="variantRules-${mode}"${checked}${maskedAttrs(masked, t('menu.locked'))}>
           <span class="variant-card">
             ${variantIcon(mode)}
             <span class="variant-name">${t('mode.' + mode)}</span>
             <span class="variant-tag">${t('mode.' + mode + 'Tag')}</span>
+            ${flatMark}
           </span>
           <span class="variant-rules" id="variantRules-${mode}" role="tooltip"><b class="pop-title">${t('mode.' + mode)}</b>${t('mode.' + mode + 'Rules')}</span>
         </label>`;
@@ -207,24 +209,42 @@ export const typeCaptionHtml = mode =>
   `<b>${t('mode.' + mode)}</b> — ${t('mode.' + mode + 'Tag')}` +
   ` <button type="button" class="link-btn rules-link" data-rules="variantRules-${mode}">${t('menu.rulesLink')}</button>`;
 
-// Flat | 3D: the menu offers the 3D puzzles only once a kind is unlocked or released (solid.available(), or V held).
+// Zig | 3D: until a kind is unlocked or open (solid.available(), or V held) the 3D tab is a "?"
+// cube alone, without icon or label, and does not open.
 // Free play and the 3D card are two panes of one column; the tabs sit over the right end of the card head.
+// A tap on a masked tile or tab says how to get it, in the caption under the tiles.
+export function showLockedHint(el) {
+  const flatDone = PLAY_VARIANTS.every(v => isUnlocked(v.id));
+  const text =
+    flatDone || el.id.startsWith('variantOpt-')
+      ? t('menu.lockedHint')
+      : t('menu.lockedAfterHint', t('menu.tabFlat'));
+  const caption = el.closest('.card, .play-col')?.querySelector('.menu-caption');
+  if (caption) caption.textContent = text;
+  el.classList.remove('hinted');
+  void el.offsetWidth; // restarts the wiggle
+  el.classList.add('hinted');
+}
 function playColumnHtml() {
   const solidOn = solid.available();
-  if (!solidOn)
-    return `<div class="play-col"><div class="tab-pane">${freePlayCardHtml()}</div></div>`;
-  const flat = S.menuTab !== '3d';
-  const tab = (id, key, on) =>
-    `<button type="button" role="tab" id="tab-${id}" aria-selected="${on}" aria-controls="pane-${id}" data-tab="${id}">${kindTabInner(id, t(key))}</button>`;
+  const flat = !solidOn || S.menuTab !== '3d';
+  const tab = (id, inner, on, attrs = '') =>
+    `<button type="button" role="tab" id="tab-${id}" aria-selected="${on}" aria-controls="pane-${id}" data-tab="${id}"${attrs}>${inner}</button>`;
+  const solidTab = solidOn
+    ? tab('3d', kindTabInner('3d', t('menu.tabSolid')), !flat)
+    : tab('3d', cubeMark, false, ` aria-disabled="true" aria-label="${t('menu.locked')}"`);
+  const solidPane = solidOn
+    ? `<div class="tab-pane" id="pane-3d" role="tabpanel" aria-labelledby="tab-3d"${flat ? ' hidden' : ''}>${solid.cardHtml()}</div>`
+    : '';
   // a click draws the menu again: the thumb starts at the tab it came from and slides
   // (css/play.css, .from-*)
   const from = S.tabFrom && S.tabFrom !== S.menuTab ? ` from-${S.tabFrom}` : '';
   S.tabFrom = null;
   return `
       <div class="play-col has-tabs">
-        <div class="play-tabs${from}" role="tablist" aria-label="${t('menu.tabs')}">${tab('flat', 'menu.tabFlat', flat)}${tab('3d', 'menu.tabSolid', !flat)}${KIND_TABS_FX}</div>
+        <div class="play-tabs${from}" role="tablist" aria-label="${t('menu.tabs')}">${tab('flat', kindTabInner('flat', t('menu.tabFlat')), flat)}${solidTab}${KIND_TABS_FX}</div>
         <div class="tab-pane" id="pane-flat" role="tabpanel" aria-labelledby="tab-flat"${flat ? '' : ' hidden'}>${freePlayCardHtml()}</div>
-        <div class="tab-pane" id="pane-3d" role="tabpanel" aria-labelledby="tab-3d"${flat ? ' hidden' : ''}>${solid.cardHtml()}</div>
+        ${solidPane}
       </div>`;
 }
 

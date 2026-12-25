@@ -38,8 +38,7 @@ import {
   SOLID_SIZES,
   dayOfYmd,
   releaseDays,
-  stageOf,
-  openSizes,
+  basicOpen,
 } from '../../src/features/solid-release.js';
 import { SOLID_RELEASE } from '../../src/config.js';
 import { PLAY_SIZES } from '../../src/core/gen/generate.js';
@@ -469,6 +468,7 @@ test(
       choices: 1,
       played: [3, 4, 5, 6, 7, 8, 9, 10],
       active: null,
+      since: 0,
     });
     assert.deepStrictEqual(
       sanitize({ v: 1, unlocked: {}, tokens: [20000, 20001], choices: 0, solves: 4 }, ['a'])
@@ -484,6 +484,7 @@ test(
       choices: -2,
       played: [],
       active: null,
+      since: 0,
     });
     const broken = {
       async get() {
@@ -692,53 +693,34 @@ test(
 );
 
 // ---------- the release of the 3D puzzles (features/solid-release.js) ----------
-const RELEASE = { first: 20261201, tetra: 7, cube: 21, ball: 35 };
+const RELEASE = { first: 20261201 };
 
-test('solid release: dates, stages and the sizes open to everyone', FAST, () => {
+test('solid release: dates, and who the basic puzzle is open to', FAST, () => {
   assert.deepStrictEqual(dayOfYmd(20261201), Date.UTC(2026, 11, 1) / 86400000);
   for (const bad of [20261301, 20260230, '2026-12-01', 'x', null, 0, 202612011]) {
     assert.throws(() => dayOfYmd(bad), RangeError, `date ${bad} must throw a RangeError`);
   }
   assert.deepStrictEqual(releaseDays(null), null);
-  assert.deepStrictEqual(
-    releaseDays({ ...RELEASE, first: null }),
-    null,
-    'no first day: nothing is released',
-  );
+  assert.deepStrictEqual(releaseDays({ ...RELEASE, first: null }), null);
   const rel = releaseDays(RELEASE);
-  const f = rel.first;
-  assert.deepStrictEqual([rel.tetra - f, rel.cube - f, rel.ball - f], [7, 21, 35]);
-  const stages = day => SOLID_KINDS.map(kind => stageOf(kind, day, rel));
-  assert.deepStrictEqual(stages(f - 1), ['none', 'none', 'none']);
-  assert.deepStrictEqual(stages(f), ['part', 'none', 'none']);
-  assert.deepStrictEqual(stages(f + 6), ['part', 'none', 'none']);
-  assert.deepStrictEqual(stages(f + 7), ['all', 'none', 'none']);
-  assert.deepStrictEqual(stages(f + 20), ['all', 'none', 'none']);
-  assert.deepStrictEqual(stages(f + 21), ['all', 'all', 'none']);
-  assert.deepStrictEqual(stages(f + 34), ['all', 'all', 'none']);
-  assert.deepStrictEqual(stages(f + 35), ['all', 'all', 'all']);
+  const first = rel.first;
+  const next = dayOfYmd(20271120); // lunar 10/23 a year on
+  const open = (since, day) => basicOpen(since, day, rel);
+  assert.deepStrictEqual([open(0, first - 1), open(0, first)], [false, true], 'older records');
+  assert.deepStrictEqual([open(first, first), open(first + 1, next - 1)], [true, false]);
+  assert.deepStrictEqual([open(first + 1, next), open(next + 1, next + 99)], [true, false]);
+  assert.deepStrictEqual([open(next + 1, dayOfYmd(20281208))], [true], 'the year after');
+  assert.deepStrictEqual([open(undefined, next), basicOpen(0, next, null)], [false, false]);
+  // 2033: the 11th month holds two solar terms, the hard year of this calendar
   assert.deepStrictEqual(
-    SOLID_KINDS.map(kind => stageOf(kind, f + 99, null)),
-    ['none', 'none', 'none'],
+    [20271120, 20281208, 20331114].map(ymd => open(dayOfYmd(ymd) - 30, dayOfYmd(ymd) - 1)),
+    [false, false, false],
   );
-  const tetraSizes = [f - 1, f, f + 6, f + 7].map(day => openSizes('tetra', day, rel));
-  assert.deepStrictEqual(tetraSizes, [[], [2], [2], SOLID_SIZES.tetra]);
-  const cubeSizes = [f + 20, f + 21].map(day => openSizes('cube', day, rel));
-  assert.deepStrictEqual(cubeSizes, [[], SOLID_SIZES.cube]);
   assert.deepStrictEqual(
-    releaseDays({ ...RELEASE, tetra: 0 }).tetra,
-    f,
-    'zero days: all tetra sizes at once',
+    [20271120, 20281208, 20331114].map(ymd => open(dayOfYmd(ymd) - 30, dayOfYmd(ymd))),
+    [true, true, true],
   );
-  for (const key of ['tetra', 'cube', 'ball']) {
-    for (const bad of [-1, 1.5, '7', undefined]) {
-      assert.throws(
-        () => releaseDays({ ...RELEASE, [key]: bad }),
-        RangeError,
-        `${key}: ${bad} must throw a RangeError`,
-      );
-    }
-  }
+  assert.throws(() => releaseDays({ first: 20261001 }), RangeError, 'not in the 10th month');
   releaseDays(SOLID_RELEASE); // the shipped config is valid
 });
 
@@ -774,12 +756,6 @@ test('solid release: luckyDefs has the 3D kinds only when given a release', FAST
   assert.deepStrictEqual(byId.cube.pool, SOLID_SIZES.cube);
   assert.deepStrictEqual(byId.ball.locked, [{ min: 10, max: 30 }]);
   assert.deepStrictEqual(byId.ball.pool, [{ min: 8, max: 100 }]);
-  const open = d => [rel.first, rel.tetra, rel.cube, rel.ball].map(day => d.open(day));
-  assert.deepStrictEqual(solid.map(open), [
-    [false, true, true, true],
-    [false, false, true, true],
-    [false, false, false, true],
-  ]);
 });
 
 const solidRel = releaseDays(RELEASE);
@@ -798,6 +774,7 @@ const saved = (unlocked, tokens = 0) =>
       choices: 0,
       played: [],
       active: null,
+      since: 1, // not a player from before the yearly opening
     }),
   });
 // how many variants the lucky game draws from, and the game it started
@@ -867,36 +844,33 @@ test('solid unlock: a chance on a 3D kind unlocks it for good, early', FAST, asy
   );
 });
 
-test('solid unlock: a kind open to everyone counts as unlocked', FAST, async () => {
-  const none = createUnlock(memory(), withSolid, at(solidRel.tetra));
-  await none.init();
-  assert.deepStrictEqual(
-    [none.unlocked('tetra'), none.unlocked('cube')],
-    [true, false],
-    'the tetra is open to everyone after a week',
-  );
+test('unlock: a player from before the yearly opening keeps the tetrahedron', FAST, async () => {
+  for (const [since, kept] of [
+    [undefined, true],
+    [solidRel.first + 1, false],
+  ]) {
+    const record = { v: 1, unlocked: {}, tokens: 0, choices: 0, since };
+    const store = memory({ [UNLOCK_KEY]: JSON.stringify(record) });
+    const u = createUnlock(store, withSolid, at(solidRel.first + 20));
+    await u.init();
+    assert.deepStrictEqual([u.unlocked('tetra'), u.unlocked('cube')], [kept, false]);
+  }
+});
 
-  const rich = createUnlock(saved(allFlat, 1), withSolid, at(solidRel.tetra));
-  await rich.init();
-  const game = await rich.begin(pick(2, 0)); // the tetra, the first size of its pool
-  assert.deepStrictEqual(
-    game,
-    { id: 'tetra', size: 2, isNew: false, holder: true },
-    'every size is drawn',
-  );
-  assert.deepStrictEqual(
-    await rich.finish(true),
-    { id: 'tetra', solved: true, holder: true, newly: false },
-    'nothing to unlock',
-  );
-
-  const last = createUnlock(saved(allFlat, 1), withSolid, at(solidRel.ball));
-  await last.init();
-  assert.deepStrictEqual(
-    [last.allUnlocked(), last.view().open],
-    [true, false],
-    'everything is open: no lucky game left',
-  );
+test('unlock: since is the first day seen, 0 for an older record', FAST, async () => {
+  const store = memory();
+  for (const [day, what] of [
+    [100, 'new player'],
+    [200, 'kept on later visits'],
+  ]) {
+    const u = createUnlock(store, flatDefs, at(day));
+    await u.init();
+    assert.deepStrictEqual(u.since(), 100, what);
+  }
+  const record = JSON.stringify({ v: 1, unlocked: {}, tokens: 0, choices: 0 });
+  const old = createUnlock(memory({ [UNLOCK_KEY]: record }), flatDefs, at(100));
+  await old.init();
+  assert.deepStrictEqual(old.since(), 0);
 });
 
 test(
