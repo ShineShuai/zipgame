@@ -209,18 +209,16 @@ export const typeCaptionHtml = mode =>
   `<b>${t('mode.' + mode)}</b> — ${t('mode.' + mode + 'Tag')}` +
   ` <button type="button" class="link-btn rules-link" data-rules="variantRules-${mode}">${t('menu.rulesLink')}</button>`;
 
-// Flat | 3D: until a kind is unlocked or open (solid.available(), or V held) the 3D tab is a "?"
-// cube and Flat reads menu.tabFlatLocked, which names no dimension.
+// Zig | 3D: until a kind is unlocked or open (solid.available(), or V held) the 3D tab is a "?"
+// cube alone, without icon or label, and does not open.
 // Free play and the 3D card are two panes of one column; the tabs sit over the right end of the card head.
-const flatTabKey = () => (solid.available() ? 'menu.tabFlat' : 'menu.tabFlatLocked');
-
 // A tap on a masked tile or tab says how to get it, in the caption under the tiles.
 export function showLockedHint(el) {
   const flatDone = PLAY_VARIANTS.every(v => isUnlocked(v.id));
   const text =
     flatDone || el.id.startsWith('variantOpt-')
       ? t('menu.lockedHint')
-      : t('menu.lockedAfterHint', t(flatTabKey()));
+      : t('menu.lockedAfterHint', t('menu.tabFlat'));
   const caption = el.closest('.card, .play-col')?.querySelector('.menu-caption');
   if (caption) caption.textContent = text;
   el.classList.remove('hinted');
@@ -244,7 +242,7 @@ function playColumnHtml() {
   S.tabFrom = null;
   return `
       <div class="play-col has-tabs">
-        <div class="play-tabs${from}" role="tablist" aria-label="${t('menu.tabs')}">${tab('flat', kindTabInner('flat', t(flatTabKey())), flat)}${solidTab}${KIND_TABS_FX}</div>
+        <div class="play-tabs${from}" role="tablist" aria-label="${t('menu.tabs')}">${tab('flat', kindTabInner('flat', t('menu.tabFlat')), flat)}${solidTab}${KIND_TABS_FX}</div>
         <div class="tab-pane" id="pane-flat" role="tabpanel" aria-labelledby="tab-flat"${flat ? '' : ' hidden'}>${freePlayCardHtml()}</div>
         ${solidPane}
       </div>`;

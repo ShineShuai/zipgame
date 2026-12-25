@@ -644,9 +644,9 @@ button.sync-head:focus-visible { outline: 2px solid var(--accent); outline-offse
 /* a locked variant (dev reveal only): dashed, with a lock */
 .variant-locked .variant-card { border-style: dashed; }
 .variant-locked .variant-name::after { content: " \1F512"; font-size: 0.8em; }
-/* not unlocked yet: a large icon with a "?" badge, a coin (flat) or a block (3D), in place of the texts */
-.mystery { display: block; width: 25px; height: 25px; transform: rotate(-8deg); transition: transform 0.25s; }
-.mystery-cube { width: 30px; height: 30px; transform: none; }
+/* not unlocked yet: a large icon with a "?" on its middle, a coin (flat) or a block (3D), in place of the texts */
+.mystery { display: block; width: 21px; height: 21px; transform: rotate(-8deg); transition: transform 0.25s; }
+.mystery-cube { width: 23px; height: 23px; transform: none; }
 .mystery :is(.mystery-face, .mystery-top, .mystery-side) {
   fill: var(--ic-1); stroke: var(--surface-2); stroke-width: 2.2; stroke-linejoin: round;
 }
@@ -654,12 +654,13 @@ button.sync-head:focus-visible { outline: 2px solid var(--accent); outline-offse
 .mystery .mystery-side { fill: color-mix(in srgb, var(--ic-1) 72%, var(--ic-ink)); }
 .mystery .mystery-q { fill: none; stroke: var(--ic-paper); stroke-width: 3.6; stroke-linecap: round; }
 .mystery-dot { fill: var(--ic-paper); }
+.play-tabs .mystery { width: 30px; height: 30px; }
 .variant-card .masked-mark { display: none; }
-.variant-masked .variant-card .masked-mark { display: block; grid-area: icon; place-self: end; translate: 42% 22%; }
+.variant-masked .variant-card .masked-mark { display: block; grid-area: icon; place-self: center; }
 :root .variant-opt.variant-masked .variant-card {
   grid-template-columns: auto; grid-template-areas: "icon"; justify-content: center; align-content: center;
 }
-.variant-masked .variant-card .variant-icon { width: calc(48px * var(--vi-scale)); height: calc(48px * var(--vi-scale)); }
+.variant-masked .variant-card .variant-icon { width: calc(58px * var(--vi-scale)); height: calc(58px * var(--vi-scale)); }
 .variant-masked :is(.variant-name, .variant-tag, .variant-rules) { display: none !important; }
 .variant-masked.variant-locked .variant-card { border-style: solid; }
 .variant-masked input { pointer-events: none; }
