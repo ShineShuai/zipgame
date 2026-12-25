@@ -711,6 +711,16 @@ test('solid release: dates, and who the basic puzzle is open to', FAST, () => {
   assert.deepStrictEqual([open(first + 1, next), open(next + 1, next + 99)], [true, false]);
   assert.deepStrictEqual([open(next + 1, dayOfYmd(20281208))], [true], 'the year after');
   assert.deepStrictEqual([open(undefined, next), basicOpen(0, next, null)], [false, false]);
+  // 2033: the 11th month holds two solar terms, the hard year of this calendar
+  assert.deepStrictEqual(
+    [20271120, 20281208, 20331114].map(ymd => open(dayOfYmd(ymd) - 30, dayOfYmd(ymd) - 1)),
+    [false, false, false],
+  );
+  assert.deepStrictEqual(
+    [20271120, 20281208, 20331114].map(ymd => open(dayOfYmd(ymd) - 30, dayOfYmd(ymd))),
+    [true, true, true],
+  );
+  assert.throws(() => releaseDays({ first: 20261001 }), RangeError, 'not in the 10th month');
   releaseDays(SOLID_RELEASE); // the shipped config is valid
 });
 

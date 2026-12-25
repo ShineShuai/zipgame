@@ -111,7 +111,7 @@ export const THEMES = {
 //           happiest-day gift (src/core/gift.js): null = no gift; the first gift is in the
 //           month after the month of `first`. Do not change it after the launch, or the gift
 //           days move.
-// On `first`, and every year on its lunar date (10th month, day 23), the basic 3D puzzle
+// On `first` (in the 10th lunar month), and every year on its lunar date, the basic 3D puzzle
 // (tetrahedron of size 2) opens to every player first seen by then, and stays open.
 // Everything else 3D is won in the lucky game, by a player who has unlocked every flat
 // variant. Players from before this rule keep every tetrahedron size.

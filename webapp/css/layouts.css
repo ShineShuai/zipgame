@@ -32,6 +32,8 @@
   --ic-1: var(--tile-on); --ic-2: var(--tile-counter); /* (no fallback to themselves: a custom property that refers to itself is invalid) */
 }
 :root[data-menu="bento"] .variant-name { color: inherit; }
+/* the ring round a "?" badge takes the tile's colour */
+:root[data-menu="bento"] .mystery :is(.mystery-face, .mystery-top, .mystery-side) { stroke: var(--tile, var(--surface-2)); }
 /* the chosen tile keeps its colour and gets a ring of its ink */
 :root[data-menu="bento"] .variant-opt input:checked + .variant-card {
   background: var(--tile, var(--accent-soft)); border-color: transparent;
