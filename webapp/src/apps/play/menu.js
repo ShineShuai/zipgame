@@ -210,7 +210,7 @@ export const typeCaptionHtml = mode =>
   ` <button type="button" class="link-btn rules-link" data-rules="variantRules-${mode}">${t('menu.rulesLink')}</button>`;
 
 // Flat | 3D: until a kind is unlocked or open (solid.available(), or V held) the 3D tab is a "?"
-// cube and Flat reads 2D, a clue to what it hides.
+// cube and Flat reads menu.tabFlatLocked, which names no dimension.
 // Free play and the 3D card are two panes of one column; the tabs sit over the right end of the card head.
 const flatTabKey = () => (solid.available() ? 'menu.tabFlat' : 'menu.tabFlatLocked');
 
