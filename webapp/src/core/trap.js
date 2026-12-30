@@ -58,19 +58,19 @@ export const SIZE_GRADE_CAP = { 5: 2, 6: 3 };
 // <TRAP_MODEL>
 export const TRAP_MODEL = {
   features: ['trapMax', 'trapTop3', 'altFrac', 'lTr'],
-  mean: { trapMax: 7.5755, trapTop3: 15.6752, altFrac: 0.5304, lTr: 4.9849 },
-  sd: { trapMax: 3.6971, trapTop3: 6.9723, altFrac: 0.0824, lTr: 2.5943 },
-  w: { trapMax: 0.0134, trapTop3: 0.3526, altFrac: -0.2289, lTr: 0.2475 },
-  b: 1.9487,
-  cuts: [1.0026, 1.5056, 2.0085, 2.5114, 3.0144],
+  mean: { trapMax: 7.6518, trapTop3: 15.766, altFrac: 0.5292, lTr: 5.0255 },
+  sd: { trapMax: 3.7086, trapTop3: 6.9463, altFrac: 0.082, lTr: 2.5836 },
+  w: { trapMax: 0.027, trapTop3: 0.3258, altFrac: -0.2367, lTr: 0.269 },
+  b: 1.9749,
+  cuts: [0.8122, 1.4063, 2.0004, 2.5945, 3.1886],
   fit: {
-    n: 188,
-    of: 188,
+    n: 192,
+    of: 192,
     lambda: 10,
     looRho: 0.54,
-    looMae: 1.02,
+    looMae: 1.01,
     cuts: 'anchors',
-    looAnchors: { easy: [2, 17], hard3: [19, 24], hard4: [8, 24] },
+    looAnchors: { easy: [2, 17], hard3: [21, 26], hard4: [7, 26] },
   },
 };
 // </TRAP_MODEL>
@@ -84,19 +84,19 @@ export const TRAP_MODEL = {
 // <TRAP_FREE_MODEL>
 export const TRAP_FREE_MODEL = {
   features: ['trapTop3', 'trapSum', 'segLen'],
-  mean: { trapTop3: 15.6752, trapSum: 0.4493, segLen: 7.655 },
-  sd: { trapTop3: 6.9723, trapSum: 0.218, segLen: 1.4491 },
-  w: { trapTop3: 0.7098, trapSum: -0.278, segLen: 0.2628 },
-  b: 1.9487,
-  cuts: [0.9832, 1.6329, 2.2826, 2.9322, 3.5819],
+  mean: { trapTop3: 15.766, trapSum: 0.4514, segLen: 7.65 },
+  sd: { trapTop3: 6.9463, trapSum: 0.2164, segLen: 1.4447 },
+  w: { trapTop3: 0.7002, trapSum: -0.2631, segLen: 0.2647 },
+  b: 1.9749,
+  cuts: [0.9446, 1.6273, 2.31, 2.9927, 3.6754],
   fit: {
-    n: 188,
-    of: 188,
+    n: 192,
+    of: 192,
     lambda: 10,
-    looRho: 0.61,
-    looMae: 0.77,
+    looRho: 0.6,
+    looMae: 0.75,
     cuts: 'anchors',
-    looAnchors: { easy: [3, 17], hard3: [16, 24], hard4: [4, 24] },
+    looAnchors: { easy: [3, 17], hard3: [16, 26], hard4: [3, 26] },
   },
 };
 // </TRAP_FREE_MODEL>
