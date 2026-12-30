@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Regenerate derived files from their sources and stage them (pre-commit hooks).
-#   pre-commit-refresh.sh guard         refuse ratings.json staged together with the code of the fits
 #   pre-commit-refresh.sh labels        ratings.json / pairs.json -> check, fit-trap, gotd-fit, version bump, tests
 #   pre-commit-refresh.sh bin-edge      src/core/hist.js          -> server/turso/schema.sql
 #   pre-commit-refresh.sh bench-report  bench/report.template.html -> bench/report.html
@@ -22,27 +21,31 @@ run() {  # run CMD...: last lines on success, full output on failure
   return "$rc"
 }
 
-strip_models() { sed '/^\/\/ <TRAP[A-Z_]*MODEL>$/,/^\/\/ <\/TRAP[A-Z_]*MODEL>$/d'; }
-
-# A refit has to show what the new ratings do and nothing else. The blocks the fit writes into
-# trap.js do not count (a failed earlier run leaves them staged). A merge is let through: it stages
-# both sides, which were committed apart. pre-commit hides unstaged edits, so they cannot leak in.
-guard() {
-  changed tools/ratings.json || return 0
+# A refit has to show what the new ratings do and nothing else: before it, the code as it is now
+# must give the committed models (HEAD, not the tree: a failed earlier run leaves its refit there)
+# from the committed ratings. A merge is let through: it brings code, ratings and models of both
+# sides, each checked where it was committed. FORCE=1, the catch-up run, does not come here.
+committed_models_hold() {  # committed_models_hold TMPDIR
   if git rev-parse -q --verify MERGE_HEAD >/dev/null; then return 0; fi
-  local file mixed=''
-  while read -r file; do
-    if [ "$file" = src/core/trap.js ] &&
-      [ "$(git show "HEAD:webapp/$file" | strip_models)" = \
-        "$(git show ":webapp/$file" | strip_models)" ]; then
-      continue
-    fi
-    mixed+="  webapp/$file"$'\n'
-  done < <(git diff --cached --name-only --relative -- src/core src/features 'tools/*.mjs')
-  [ -z "$mixed" ] && return 0
-  echo "ratings.json is staged together with code that the fits run:"
-  printf '%s' "$mixed"
-  echo "Commit the code first, then ratings.json on its own."
+  git show HEAD:webapp/tools/ratings.json >"$1/ratings.json"
+  git show HEAD:webapp/src/core/trap.js >"$1/trap.js"
+  if node tools/fit-trap.mjs "$1/ratings.json" --all --check --target "$1/trap.js" \
+    --cache "$1/metrics.json" >/dev/null 2>"$1/err"; then
+    return 0
+  fi
+  if ! grep -o '^STALE in trap.js: [A-Z_, ]*' "$1/err"; then  # something else went wrong
+    cat "$1/err"
+    return 1
+  fi
+  cat <<'EOF'
+The code no longer gives the committed models from the committed ratings, so a change of the code
+moves them. Commit that with its own refit first. From the repository root:
+  git stash push -- webapp/tools/ratings.json
+  FORCE=1 pre-commit run refresh-labels --all-files
+  git commit
+  git stash pop
+  git add webapp/tools/ratings.json && git commit
+EOF
   return 1
 }
 
@@ -54,8 +57,16 @@ labels() {
     return
   fi
 
+  local tmp
+  tmp=$(mktemp -d)
+  trap "rm -rf '$tmp'" EXIT
+  if [ -z "${FORCE:-}" ]; then
+    step "the committed models, from the committed ratings"
+    committed_models_hold "$tmp"  # not after || or &&: that would switch `set -e` off in it
+  fi
+
   step "fit-trap --all --write"
-  run node tools/fit-trap.mjs --all --write
+  run node tools/fit-trap.mjs --all --write --cache "$tmp/metrics.json"
   local trap_changed=0
   git diff --quiet -- src/core/trap.js || trap_changed=1
 
@@ -91,9 +102,8 @@ bench_report() {
 }
 
 case "${1:-}" in
-  guard) guard ;;
   labels) labels ;;
   bin-edge) bin_edge ;;
   bench-report) bench_report ;;
-  *) echo "usage: $0 guard|labels|bin-edge|bench-report" >&2; exit 2 ;;
+  *) echo "usage: $0 labels|bin-edge|bench-report" >&2; exit 2 ;;
 esac

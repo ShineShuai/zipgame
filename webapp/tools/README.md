@@ -105,10 +105,11 @@ The same puzzle rated twice counts twice in every fit, and a rotated / mirrored 
 
 ## Pre-commit refresh (`tools/pre-commit-refresh.sh`, hooks in `.pre-commit-config.yaml`)
 Committing `tools/ratings.json` / `tools/pairs.json` runs steps 2, 4 and the `gotd-fit` refit by itself and stages the results.
-`ratings.json` has to be committed apart from the code of the fits (`src/core`, `src/features`, `tools/*.mjs`): the
-`guard-labels` hook refuses the mix, so that a change of a model has one cause. CI checks that the committed models are current.
+Before a refit of `ratings.json`, the hook checks that the code still gives the committed trap models from the committed
+ratings, and refuses if not: the code change and its refit (`FORCE=1`) are committed first. CI checks the committed models too.
+`gotd-models.json` has no such check.
 1. `check-ratings.mjs` (errors block the commit; `pairs.json` alone stops here),
-2. `fit-trap.mjs --all --write` -> both model blocks of `src/core/trap.js`,
+2. the check above, then `fit-trap.mjs --all --write` -> both model blocks of `src/core/trap.js`,
 3. `gotd-fit.mjs` -> `tools/gotd-models.json` (skipped when `--check` says it is current),
 4. a `VERSION` bump when `trap.js` changed (unless `bump-webapp-version` already ran in the same commit),
 5. `npm run test:all` (about 2 min; `SKIP_TESTS=1 git commit ...` skips it). The slow tier is in it because a refit can change what the targeted generator reaches.

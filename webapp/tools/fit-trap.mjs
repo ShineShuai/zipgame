@@ -2,7 +2,7 @@
 //   node tools/fit-trap.mjs [tools/ratings.json] [--features trapMax,trapTop3,altFrac,lTr] [--lambda 10] [--cuts anchors|fit|round]
 //                           [--anchor-weight 3] [--ladder-work-cap N] [--path-cap 50000000] [--cap 1000000] [--write]
 //                           [--points a,b,c,d] [--json FILE] [--target FILE] [--name TRAP_MODEL]
-//                           [--all] [--check]
+//                           [--all] [--check] [--cache FILE]
 // Grade = the ridge score cut at TRAP_MODEL.cuts. --cuts anchors (default) fits only the 0|1 and 3|4 boundaries and spaces
 // the others evenly (2 parameters, least overfit); fit = all five free (more anchor hits, but the 4|5 cut is overfit);
 // round = the old round(score). The cuts are fitted on the training part of every leave-one-out fold too, so the printed
@@ -27,6 +27,8 @@
 // --all: every model block of trap.js, each with the features, lambda and cuts it records, in one
 //   pass (the metrics, most of the run time, are computed once). What the pre-commit hook runs.
 // --check: write nothing; exit 1 when a block of trap.js is not what this run gives (CI runs it).
+// --cache FILE: keep the metrics of the puzzles for a second run on mostly the same ratings (the
+//   pre-commit hook: old ratings, then new). Good only while the code stays as it is.
 import fs from 'node:fs';
 import { parse } from '../src/core/format.js';
 import {
@@ -60,6 +62,7 @@ const VALUE_OPTS = [
   'json',
   'target',
   'name',
+  'cache',
 ].map(k => opt(k));
 const file =
   args.find(a => !a.startsWith('--') && !VALUE_OPTS.includes(a)) ||
@@ -117,26 +120,40 @@ const CAP = evalCap(args);
 
 const rated = JSON.parse(fs.readFileSync(file, 'utf8')),
   skipped = [];
+const cacheFile = opt('cache');
+const cacheFor = JSON.stringify([CFG, CAP]); // other options give other metrics
+let cache = {};
+if (cacheFile && fs.existsSync(cacheFile)) {
+  const saved = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
+  if (saved.for === cacheFor) cache = saved.puzzles;
+}
+function measure(key, p) {
+  if (!cache[key]) {
+    const t = trapMetrics(p, CFG);
+    cache[key] = { t, grades: t.ok ? gradesFor(p, CAP)?.grades : undefined };
+  }
+  return cache[key];
+}
 const rows = rated
   .map((e, i) => {
     const p = parse(e.key),
-      t = trapMetrics(p, CFG);
+      { t, grades } = measure(e.key, p);
     if (!t.ok) {
       skipped.push(`#${i} (human ${e.human}, size ${p.n}: ${t.reason})`);
       return null;
     }
-    const g = gradesFor(p, CAP);
     return {
       key: e.key,
       human: e.human,
       n: p.n,
       w: ratingWeight(e),
       t,
-      shipped: g ? g.grades.decisionNodes : 5,
-      combined: g ? g.grades.combined : 5,
+      shipped: grades ? grades.decisionNodes : 5,
+      combined: grades ? grades.combined : 5,
     };
   })
   .filter(Boolean);
+if (cacheFile) fs.writeFileSync(cacheFile, JSON.stringify({ for: cacheFor, puzzles: cache }));
 const H = rows.map(r => r.human),
   W = rows.map(r => r.w),
   n = rows.length;
