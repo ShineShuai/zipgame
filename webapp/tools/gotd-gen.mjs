@@ -693,7 +693,7 @@ function harvest() {
     fs.mkdirSync(path.dirname(dir.ratings), { recursive: true });
     fs.writeFileSync(dir.ratings, toRatingsJson([...ratings, ...h.add]));
     console.log(
-      'next: commit ratings.json (the pre-commit hook refits) or run node tools/fit-trap.mjs --write and node tools/gotd-fit.mjs',
+      'next: commit ratings.json (the pre-commit hook refits) or run node tools/fit-trap.mjs --all --write and node tools/gotd-fit.mjs',
     );
   }
   return 0;

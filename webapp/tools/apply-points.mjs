@@ -25,9 +25,9 @@
 //      the
 //      honest held-out test is gate B of step-fit; this shows what the change does to the whole
 //      picture.
-//   4. With --write: rewrites TRAP_CFG.points and the TRAP_MODEL block of src/core/trap.js
+//   4. With --write: rewrites TRAP_CFG.points and the model blocks of src/core/trap.js
 //   (--target: a
-//      copy) through fit-trap.mjs --write, then lists what to redo by hand.
+//      copy) through fit-trap.mjs --all --write, then lists what to redo by hand.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -54,8 +54,8 @@ const { values: o, rest } = cli({
   summary:
     'Check the acceptance rule of step-fit, show what the trap points found in the ' +
     "players' wrong turns would change in the grade (human ratings and behaviour rows), and " +
-    'with --write rewrite TRAP_CFG.points and TRAP_MODEL in src/core/trap.js. Without --write ' +
-    'nothing is written.',
+    'with --write rewrite TRAP_CFG.points and both trap models in src/core/trap.js. Without ' +
+    '--write nothing is written.',
   positional: [
     {
       name: 'rows.json',
@@ -84,7 +84,7 @@ const { values: o, rest } = cli({
     write: {
       type: 'flag',
       help:
-        'rewrite TRAP_CFG.points and the TRAP_MODEL block of trap.js; without it nothing is ' +
+        'rewrite TRAP_CFG.points and the model blocks of trap.js; without it nothing is ' +
         'written (dry run). Needs enough data and gate A; --force does not override that',
     },
     force: {
@@ -302,7 +302,7 @@ if (e.diff >= RULE.minDeltaRho) {
 if (!o.write) {
   out(
     '\nDry run: nothing written. Rerun with --write to rewrite TRAP_CFG.points and ',
-    'TRAP_MODEL in ',
+    'the trap models in ',
     o.target ?? 'src/core/trap.js',
     '.',
   );
@@ -314,6 +314,7 @@ if (!o.write) {
     String(o.cap),
     '--points',
     points.join(','),
+    '--all', // the features of TRAP_FREE_MODEL are computed with the points too
     '--write',
   ];
   if (o.target) args.push('--target', o.target);
