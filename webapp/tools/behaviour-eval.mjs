@@ -389,8 +389,8 @@ for (const name of ['calib', 'local', 'daily']) {
 
 // ---------- time per grade, all rows together ----------
 const factor = r => (r.group === 'calib' ? 'calib' : r.kind); // blind games differ from local ones
-const kinds = [...new Set(rows.filter(isPlain).map(factor))].sort();
 const pooled = rows.filter(r => isPlain(r) && Number.isFinite(r.f.trapPredicted));
+const kinds = [...new Set(pooled.map(factor))].sort();
 const clusters = new Set(pooled.map(r => r.key)).size;
 if (pooled.length >= 20 && clusters >= 8 && new Set(pooled.map(r => r.f.trapPredicted)).size > 2) {
   // With one board size ln(cells/49) is a multiple of the intercept (singular fit): leave it out.

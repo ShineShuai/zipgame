@@ -303,6 +303,7 @@ const unlockCopy = (over = {}) => ({
   choices: 0,
   played: [],
   active: null,
+  since: 0,
   ...over,
 });
 
@@ -312,6 +313,16 @@ test('unlock: variants unlocked anywhere count, on the earliest day', () => {
     entry(B, unlockCopy({ unlocked: { arrows: 20003, cutout: 20001 } })),
   ]);
   assert.deepEqual(view.unlocked, { arrows: 20003, exact: 20010, cutout: 20001 });
+});
+
+test('unlock: since is the earliest of the group, 0 for an older record', () => {
+  const { view, clean } = MERGES[UNLOCK_KEY];
+  const merged = view([
+    entry(A, unlockCopy({ since: 20009 })),
+    entry(B, unlockCopy({ since: 20004 })),
+  ]);
+  assert.equal(merged.since, 20004);
+  assert.equal(clean({ ...unlockCopy(), since: undefined }).since, 0);
 });
 
 test('unlock: chances are sums of what each device earned minus spent, never below 0', () => {

@@ -33,9 +33,11 @@ Standard is the base game; every other type changes one rule and has its own gen
 | Pentagon | The cells are pentagons: each touches up to five others. |
 | Tetrahedron, Cube, Ball | The board is the surface of a solid you can turn; the path continues across its edges. |
 
-Standard is open from the start. The other flat types unlock one by one as a player plays. The solids
-open by date (`SOLID_RELEASE` in [`webapp/src/config.js`](webapp/src/config.js)): the smallest tetrahedron
-from 2026-12-06, every tetrahedron size 7 days later, the cube after 21 days and the ball after 35.
+Standard is open from the start. The other flat types unlock one by one as a player plays; until then
+their tiles show the icon and a "?". The smallest tetrahedron opens by date (`SOLID_RELEASE` in
+[`webapp/src/config.js`](webapp/src/config.js)): on 2026-12-01 and, for players who came later, on the
+same lunar date (10th month, day 23) of a following year. All other solids are won in the lucky game. Players from before this rule keep every
+tetrahedron size.
 
 ## Quick start
 

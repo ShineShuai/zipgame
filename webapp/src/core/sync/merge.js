@@ -238,7 +238,8 @@ const streak = {
 // unlocked: every variant any device unlocked, on the earliest day. tokens and choices are
 // counters of what each device earned minus what it spent, so the group's count is their sum
 // (never below 0: two devices that spent the same chance cost the next one earned). The
-// offers played are all offers played anywhere. The game in progress belongs to its device.
+// offers played are all offers played anywhere, since (first seen) is the earliest. The game in
+// progress belongs to its device.
 
 const unlock = {
   clean(value) {
@@ -268,6 +269,7 @@ const unlock = {
       choices: value.choices,
       played: played.slice(),
       active: null,
+      since: natural(value.since) ? value.since : 0,
     };
   },
   view(entries) {
@@ -283,6 +285,7 @@ const unlock = {
       choices: Math.max(0, sum(entries, 'choices')),
       played: played.slice(-PLAYED_KEPT),
       active: null,
+      since: Math.min(...entries.map(e => e.value.since)),
     };
   },
 };

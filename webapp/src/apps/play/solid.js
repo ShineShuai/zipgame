@@ -1,8 +1,8 @@
 // The solid puzzles of the play app: a tetrahedron, a cube or a ball, drawn as a solid you
-// turn. Three parts: the card of the menu (a dedicated card, shown from the release day in
-// config.js SOLID_RELEASE, features/solid-release.js, and for a player who unlocked a kind
-// in the lucky game; while V is held it shows everything, and a tile picked then stays
-// until the page is reloaded), the game screen, and the game itself (a path through every
+// turn. Three parts: the card of the menu (a dedicated card, shown once the basic puzzle is open
+// (config.js SOLID_RELEASE, features/solid-release.js) or a kind is unlocked in the lucky game;
+// a kind not open yet is masked; while V is held it shows everything, and a tile picked then
+// stays until the page is reloaded), the game screen, and the game itself (a path through every
 // cell, the numbers in order, as on the flat board). The lucky game can draw a solid kind
 // (game-flow.js startLucky): the same game screen, one try.
 //
@@ -40,7 +40,13 @@ import {
   sfxMoveAfterCheckpoint,
   sfxSolved,
 } from '../../platform/sound.js';
-import { SOLID_KINDS, SOLID_SIZES, openSizes, stageOf } from '../../features/solid-release.js';
+import {
+  BASIC_KIND,
+  FIRST_SIZES,
+  SOLID_KINDS,
+  SOLID_SIZES,
+} from '../../features/solid-release.js';
+import { cubeMark, maskTile, maskedAttrs, maskedClass } from './mask.js';
 import { actionIcon, cardIcon, variantIcon } from './icons.js';
 import { edgeVelocity, fitCamera, isZoomed, viewBoxAttr, viewOf } from '../../view/camera.js';
 import { classifyPair, createRouter } from './gesture.js';
@@ -64,9 +70,7 @@ const DEFAULT_SIZE = { tetra: 4, cube: 3 };
 const sec = seconds => `${seconds.toFixed(1)}s`;
 
 // What main.js hands over besides the page (all optional, so the card works on its own):
-//   release   releaseDays(SOLID_RELEASE): what is open to everyone, and from when
-//             (null: nothing)
-//   today     () -> the UTC day number
+//   basic     () -> whether the basic 3D puzzle is open to this player
 //   unlocked  kind -> whether the player has unlocked it (the lucky game)
 //   luckyHtml done -> the markup under a lucky game (what it unlocked, a streak reward)
 //   luckySolved, luckyFailed, leaveLucky: the lucky game was solved, could not start
@@ -77,8 +81,7 @@ const playPalette = () =>
 
 export function createSolidPlay(app) {
   const { S, $, t } = app;
-  const release = app.release ?? null;
-  const today = app.today ?? (() => 0);
+  const basic = app.basic ?? (() => false);
   const isUnlocked = app.unlocked ?? (() => false);
   // what the menu card has chosen: the kind, the size of a tetra and of a cube, the ball ('random'
   // or the id of a catalog entry)
@@ -113,24 +116,26 @@ export function createSolidPlay(app) {
 
   // ---------- the card of the menu ----------
 
-  // What the player may play of a kind: 'all' (unlocked, or open to everyone), 'part'
-  // (the first sizes of a tetra, open to everyone from the first day) or 'none'.
+  // What the player may play of a kind: 'all' (unlocked), 'part' (the basic puzzle:
+  // the first sizes of a tetra) or 'none'.
   // Holding V shows everything.
-  const realAccess = kind => (isUnlocked(kind) ? 'all' : stageOf(kind, today(), release));
+  const realAccess = kind => {
+    if (isUnlocked(kind)) return 'all';
+    return kind === BASIC_KIND && basic() ? 'part' : 'none';
+  };
   const accessOf = kind => (S.showDev ? 'all' : realAccess(kind));
-  const sizesOf = kind =>
-    accessOf(kind) === 'part' ? openSizes(kind, today(), release) : SOLID_SIZES[kind];
+  const sizesOf = kind => (accessOf(kind) === 'part' ? FIRST_SIZES : SOLID_SIZES[kind]);
   // A tile the player picked (while V was held) stays until the page is reloaded, like
   // the flat variants.
   const kept = new Set();
-  const tileShown = kind => S.showDev || realAccess(kind) !== 'none' || kept.has(kind);
+  const tileRevealed = kind => S.showDev || realAccess(kind) !== 'none' || kept.has(kind);
   const cardShown = () =>
     S.showDev || picked || SOLID_KINDS.some(kind => realAccess(kind) !== 'none');
 
-  // The choice must be something on offer: a shown kind, one of its sizes.
+  // The choice must be something on offer: a revealed kind, one of its sizes.
   function fitChoice() {
-    if (!tileShown(choice.kind)) {
-      choice.kind = SOLID_KINDS.find(tileShown) ?? choice.kind;
+    if (!tileRevealed(choice.kind)) {
+      choice.kind = SOLID_KINDS.find(tileRevealed) ?? choice.kind;
     }
     if (choice.kind !== BALL_KIND && !sizesOf(choice.kind).includes(choice.size[choice.kind])) {
       choice.size[choice.kind] = sizesOf(choice.kind)[0];
@@ -170,15 +175,17 @@ export function createSolidPlay(app) {
   function tileHtml(kind) {
     const checked = kind === choice.kind ? ' checked' : '';
     const locked = realAccess(kind) === 'none' ? ' variant-locked' : '';
-    const style = tileShown(kind) ? '' : ' style="display:none"';
+    const masked = !tileRevealed(kind);
     return `
-        <label class="variant-opt${locked}" id="solidOpt-${kind}"${style}>
+        <label class="variant-opt${locked}${maskedClass(masked)}" id="solidOpt-${kind}">
           <input type="radio" name="solid" value="${kind}"
-            aria-describedby="solidRules-${kind}"${checked}>
+            aria-describedby="solidRules-${kind}"${checked}
+            ${maskedAttrs(masked, t('menu.locked'))}>
           <span class="variant-card">
             ${variantIcon(kind)}
             <span class="variant-name">${t(`mode.${kind}`)}</span>
             <span class="variant-tag">${t(`mode.${kind}Tag`)}</span>
+            ${cubeMark}
           </span>
           <span class="variant-rules" id="solidRules-${kind}" role="tooltip">
             ${t(`mode.${kind}Rules`)}
@@ -281,7 +288,7 @@ export function createSolidPlay(app) {
       for (const kind of SOLID_KINDS) {
         const tile = $(`solidOpt-${kind}`);
         if (tile) {
-          tile.style.display = tileShown(kind) ? '' : 'none';
+          maskTile(tile, !tileRevealed(kind), t('menu.locked'));
         }
       }
       const select = $('solidSel');
@@ -1131,8 +1138,7 @@ export function createSolidPlay(app) {
     // what a player may play of a kind, V not counted: 'all' | 'part' | 'none', and the sizes of it (Patchwork, src/coop, has the
     // same locks as this card)
     access: realAccess,
-    openSizes: kind =>
-      realAccess(kind) === 'part' ? openSizes(kind, today(), release) : SOLID_SIZES[kind],
+    openSizes: kind => (realAccess(kind) === 'part' ? FIRST_SIZES : SOLID_SIZES[kind]),
     screenHtml: () => screenHtml(),
     // wires the page after every render: the card in the menu, the board in a game
     attach: () => (S.screen === 'solid' && game ? attachGame() : attachCard()),

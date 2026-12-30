@@ -116,7 +116,7 @@ import {
 } from '../../src/view/solid-nav.js';
 import { SOLID_KINDS, createSolidPlay, isSolidKind } from '../../src/apps/play/solid.js';
 import { variantIcon, cardIcon } from '../../src/apps/play/icons.js';
-import { releaseDays, SOLID_SIZES } from '../../src/features/solid-release.js';
+import { SOLID_SIZES } from '../../src/features/solid-release.js';
 import { EN, ZH, t as translate } from '../../src/ui/i18n.js';
 
 // ---- the closed surfaces: graph, model, solver, generator
@@ -2070,9 +2070,8 @@ test('play app: the card lists only Random until the ball catalog is loaded', FA
   assert.ok(loadBalls() instanceof Promise, 'loading is a promise');
 });
 
-test('play app: the card of the 3D puzzles follows the release dates', FAST, () => {
-  const rel = releaseDays({ first: 20261201, tetra: 7, cube: 21, ball: 35 });
-  const make = (day, { unlocked = () => false, showDev = false, release = rel } = {}) =>
+test('play app: the card of the 3D puzzles masks what is not open', FAST, () => {
+  const make = ({ basic = false, unlocked = () => false, showDev = false } = {}) =>
     createSolidPlay({
       S: { showDev, screen: 'menu' },
       $: () => null,
@@ -2083,62 +2082,30 @@ test('play app: the card of the 3D puzzles follows the release dates', FAST, () 
       startTimer: () => {},
       stopTimer: () => {},
       randomSeed: () => 1,
-      release,
-      today: () => day,
+      basic: () => basic,
       unlocked,
     }).cardHtml();
   const tiles = html =>
-    [...html.matchAll(/id="solidOpt-(\w+)"( style="display:none")?/g)]
-      .filter(match => !match[2])
-      .map(match => match[1]);
+    [...html.matchAll(/class="variant-opt([^"]*)" id="solidOpt-(\w+)"/g)]
+      .filter(match => !match[1].includes('variant-masked'))
+      .map(match => match[2]);
   const sizes = html =>
     [...html.matchAll(/<option value="(\d+)"/g)].map(match => Number(match[1]));
-  const locked = html => (html.match(/variant-locked/g) || []).length;
-  const hiddenCard = /id="solidCard" style="display:none"/;
-  const first = rel.first;
+  const count = (html, re) => (html.match(re) || []).length;
 
-  assert.ok(hiddenCard.test(make(first - 1)), 'hidden before the first day');
-  assert.ok(hiddenCard.test(make(first, { release: null })), 'hidden when nothing is released');
-  let html = make(first);
-  assert.ok(/id="solidCard" style=""/.test(html), 'shown from the first day');
-  assert.deepStrictEqual(
-    [tiles(html), sizes(html)],
-    [['tetra'], [2]],
-    'the first day: tetra of size 2 only',
-  );
+  assert.ok(/id="solidCard" style="display:none"/.test(make()), 'hidden with nothing open');
+  let html = make({ basic: true });
+  assert.ok(/id="solidCard" style=""/.test(html));
+  assert.deepStrictEqual([tiles(html), sizes(html)], [['tetra'], [2]]);
   assert.ok(/value="tetra"[^>]*checked/.test(html), 'and it is the picked tile');
-  html = make(first + 7);
-  assert.deepStrictEqual(
-    [tiles(html), sizes(html)],
-    [['tetra'], SOLID_SIZES.tetra],
-    'a week later: every size',
-  );
-  assert.deepStrictEqual(
-    tiles(make(first + 21)),
-    ['tetra', 'cube'],
-    'three weeks later: the cube',
-  );
-  assert.deepStrictEqual(
-    tiles(make(first + 35)),
-    ['tetra', 'cube', 'ball'],
-    'five weeks later: the ball',
-  );
+  assert.deepStrictEqual(count(html, / disabled aria-label=/g), 2, 'cube and ball: masked');
 
-  html = make(first, { unlocked: kind => kind === 'cube' });
-  assert.deepStrictEqual(
-    [tiles(html), sizes(html)],
-    [['tetra', 'cube'], [2]],
-    'a kind won in the lucky game',
-  );
+  html = make({ unlocked: kind => kind === 'tetra' });
+  assert.deepStrictEqual([tiles(html), sizes(html)], [['tetra'], SOLID_SIZES.tetra]);
 
-  html = make(first - 30, { showDev: true });
-  assert.deepStrictEqual(
-    tiles(html),
-    ['tetra', 'cube', 'ball'],
-    'V shows everything, before the release too',
-  );
-  assert.deepStrictEqual(locked(html), 3, 'the kinds nobody can play yet are marked');
-  assert.deepStrictEqual(locked(make(first)), 2, 'cube and ball are marked, the tetra is not');
+  html = make({ showDev: true });
+  assert.deepStrictEqual(tiles(html), ['tetra', 'cube', 'ball'], 'V unmasks everything');
+  assert.deepStrictEqual(count(html, /variant-locked/g), 3);
 });
 
 test(
