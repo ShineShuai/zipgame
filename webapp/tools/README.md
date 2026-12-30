@@ -104,7 +104,9 @@ The same puzzle rated twice counts twice in every fit, and a rotated / mirrored 
 7. Commit `tools/ratings.json` (and `tools/pairs.json`) together with the change.
 
 ## Pre-commit refresh (`tools/pre-commit-refresh.sh`, hooks in `.pre-commit-config.yaml`)
-Committing `tools/ratings.json` / `tools/pairs.json` runs steps 2, 4 and the `gotd-fit` refit by itself and stages the results:
+Committing `tools/ratings.json` / `tools/pairs.json` runs steps 2, 4 and the `gotd-fit` refit by itself and stages the results.
+`ratings.json` has to be committed apart from the code of the fits (`src/core`, `src/features`, `tools/*.mjs`): the
+`guard-labels` hook refuses the mix, so that a change of a model has one cause. CI checks that the committed models are current.
 1. `check-ratings.mjs` (errors block the commit; `pairs.json` alone stops here),
 2. `fit-trap.mjs --all --write` -> both model blocks of `src/core/trap.js`,
 3. `gotd-fit.mjs` -> `tools/gotd-models.json` (skipped when `--check` says it is current),
