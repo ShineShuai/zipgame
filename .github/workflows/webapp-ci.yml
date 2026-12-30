@@ -187,6 +187,15 @@ jobs:
         if: steps.changed.outputs.run == 'true'
         run: npm run test:tools
 
+      # The committed models are what this code gives on tools/ratings.json. A change that shifts a
+      # trap model, or ratings committed without the pre-commit hook, fail here (about half a
+      # minute). The gotd check only compares the hash of the ratings.
+      - name: Fitted models are current
+        if: steps.changed.outputs.run == 'true'
+        run: |
+          node tools/fit-trap.mjs --all --check
+          node tools/gotd-fit.mjs --check
+
   bench:
     name: Benchmark
     if: github.ref_name == github.event.repository.default_branch || github.event_name == 'workflow_dispatch'
