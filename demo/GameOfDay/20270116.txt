@@ -1,0 +1,11 @@
+# Zip Puzzle — plain text format
+# size N
+# checkpoints r,c=n ...   (0-based row/col)
+# walls T,r,c ...        (T = H or V; H spans (r,c)-(r+1,c); V spans (r,c)-(r,c+1))
+# play_time_s 467.1
+# gotd 1b47093802ef gen a6-fa1062d8 made-for 20261210 model-grade 3 score 2.286
+# gen a6-c869d84b slot 20261130 seed 509878195 attempt 1
+# review human 3.5 unsure solved yes takebacks 519
+size 10
+checkpoints 0,7=12 1,0=9 2,9=11 3,5=8 3,6=10 4,8=1 5,3=4 6,0=3 6,6=7 7,1=5 7,8=2 8,4=6
+walls H,0,7 V,1,6 H,1,6 H,2,2 V,3,1 H,3,3 V,4,8 V,5,1 V,5,3 H,5,4 H,5,5 V,5,6 V,6,2 V,6,8 V,7,4 H,7,5 H,7,9 V,8,7
