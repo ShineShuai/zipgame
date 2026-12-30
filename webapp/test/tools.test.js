@@ -500,9 +500,13 @@ test('fit-trap: --points/--json/--target refit on other points, write only a cop
       ],
       { encoding: 'utf8' },
     );
-  const a = run(['--json', at('a.json')]);
-  const b = run(['--points', '0,2,6,10', '--json', at('b.json')]);
-  assert.deepStrictEqual([a.status, b.status], [0, 0], a.stderr + b.stderr);
+  // One cache file for all: c reuses the metrics of a, b has other points and must not.
+  const cache = ['--cache', at('metrics.json')];
+  const a = run([...cache, '--json', at('a.json')]);
+  const c = run([...cache, '--json', at('c.json')]);
+  const b = run([...cache, '--points', '0,2,6,10', '--json', at('b.json')]);
+  assert.deepStrictEqual([a.status, c.status, b.status], [0, 0, 0], a.stderr + b.stderr);
+  assert.equal(fs.readFileSync(at('c.json'), 'utf8'), fs.readFileSync(at('a.json'), 'utf8'));
   const load = f => JSON.parse(fs.readFileSync(at(f), 'utf8'));
   const A = load('a.json'),
     B = load('b.json');
@@ -624,13 +628,14 @@ test('apply-points: refuses without gate A, dry run writes nothing, --write copi
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('pre-commit guard: ratings.json is not committed with the code of the fits', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-'));
+test('pre-commit labels: a refit only when the code still gives the committed models', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'labels-'));
   // Without the GIT_* variables of a surrounding hook: they point git at the real repository.
   const env = Object.fromEntries(
-    Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')),
+    Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_') && k !== 'FORCE'),
   );
-  const run = (cmd, args) => spawnSync(cmd, args, { cwd: dir, env, encoding: 'utf8' });
+  const run = (cmd, args, extra) =>
+    spawnSync(cmd, args, { cwd: dir, env: { ...env, ...extra }, encoding: 'utf8' });
   const git = (...args) =>
     run('git', [
       '-c',
@@ -641,25 +646,54 @@ test('pre-commit guard: ratings.json is not committed with the code of the fits'
       'commit.gpgsign=false',
       ...args,
     ]);
-  const stage = (file, text) => {
+  const put = (file, text) => {
     fs.mkdirSync(path.join(dir, path.dirname(file)), { recursive: true });
-    fs.writeFileSync(path.join(dir, file), text);
+    fs.writeFileSync(path.join(dir, file), text, { mode: 0o755 });
     git('add', file);
   };
-  const trap = (code, model) => `${code}\n// <TRAP_MODEL>\n${model}\n// </TRAP_MODEL>\n`;
+  const commit = () => git('commit', '-qm', 'x', '--no-verify');
   const script = new URL('../tools/pre-commit-refresh.sh', import.meta.url).pathname;
-  const guard = () => run('bash', [script, 'guard']).status;
+  const labels = extra => run('bash', [script, 'labels'], { SKIP_TESTS: '1', ...extra });
+  const model = () => fs.readFileSync(path.join(dir, 'webapp/src/core/trap.js'), 'utf8');
   git('init', '-q');
-  stage('webapp/tools/ratings.json', '[]');
-  stage('webapp/src/core/trap.js', trap('code', 'old model'));
-  git('commit', '-qm', 'base', '--no-verify');
+  // A stand-in for fit-trap: the "model" is the code followed by the ratings.
+  put(
+    'webapp/tools/fit-trap.mjs',
+    `import fs from 'node:fs';
+const args = process.argv.slice(2);
+const target = args.includes('--target') ? args[args.indexOf('--target') + 1] : 'src/core/trap.js';
+const ratings = args[0].startsWith('--') ? 'tools/ratings.json' : args[0];
+const model = fs.readFileSync('src/core/code', 'utf8') + fs.readFileSync(ratings, 'utf8');
+if (args.includes('--write')) fs.writeFileSync(target, model);
+else if (fs.readFileSync(target, 'utf8') !== model) {
+  console.error('STALE in trap.js: TRAP_MODEL.');
+  process.exit(1);
+}
+`,
+  );
+  for (const stub of ['check-ratings.mjs', 'gotd-fit.mjs', 'gotd-models.json'])
+    put('webapp/tools/' + stub, '');
+  put('auto_bump_version.sh', '#!/bin/sh\n');
+  put('webapp/src/version.js', '');
+  put('webapp/src/core/code', 'c1 ');
+  put('webapp/tools/ratings.json', 'r1');
+  put('webapp/src/core/trap.js', 'c1 r1');
+  commit();
 
-  stage('webapp/tools/ratings.json', '[1]');
-  stage('webapp/src/core/trap.js', trap('code', 'new model'));
-  assert.equal(guard(), 0, 'ratings with a refitted block');
-  stage('webapp/src/core/trap.js', trap('other code', 'new model'));
-  assert.equal(guard(), 1, 'ratings with a change of the code');
-  git('reset', '-q', '--', 'webapp/tools/ratings.json');
-  assert.equal(guard(), 0, 'code without ratings');
+  put('webapp/tools/ratings.json', 'r2');
+  assert.deepStrictEqual([labels().status, model()], [0, 'c1 r2'], 'new ratings are fitted');
+  assert.equal(labels().status, 0, 'again, as after a failed run: compared with HEAD');
+  commit();
+  put('webapp/src/core/code', 'c2 ');
+  commit();
+  put('webapp/tools/ratings.json', 'r3');
+  const refused = labels();
+  assert.deepStrictEqual(
+    [refused.status, model()],
+    [1, 'c1 r2'],
+    'code moved the model: no refit',
+  );
+  assert.match(refused.stdout, /STALE[\s\S]*git stash push/, 'says what to do');
+  assert.deepStrictEqual([labels({ FORCE: '1' }).status, model()], [0, 'c2 r3'], 'catch-up');
   fs.rmSync(dir, { recursive: true, force: true });
 });

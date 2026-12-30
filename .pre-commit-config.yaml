@@ -1,16 +1,6 @@
 repos:
   - repo: local
     hooks:
-      # First, so that a refused commit gets no version bump and no refit.
-      - id: guard-labels
-        name: Keep ratings.json apart from the code of the fits
-        entry: webapp/tools/pre-commit-refresh.sh
-        language: script
-        args: [guard]
-        files: ^webapp/tools/ratings\.json$
-        pass_filenames: false
-        fail_fast: true
-
       - id: bump-demo-version
         name: Bump demo GAME_VERSION
         entry: auto_bump_version.sh
