@@ -393,10 +393,12 @@ const kinds = [...new Set(rows.filter(isPlain).map(factor))].sort();
 const pooled = rows.filter(r => isPlain(r) && Number.isFinite(r.f.trapPredicted));
 const clusters = new Set(pooled.map(r => r.key)).size;
 if (pooled.length >= 20 && clusters >= 8 && new Set(pooled.map(r => r.f.trapPredicted)).size > 2) {
+  // With one board size ln(cells/49) is a multiple of the intercept (singular fit): leave it out.
+  const mixed = new Set(pooled.map(r => r.T)).size > 1;
   const X = pooled.map(r => [
     1,
     ...kinds.slice(1).map(k => +(factor(r) === k)),
-    Math.log(r.T / 49),
+    ...(mixed ? [Math.log(r.T / 49)] : []),
     r.f.trapPredicted,
   ]);
   const m = clusterOls(
@@ -409,12 +411,14 @@ if (pooled.length >= 20 && clusters >= 8 && new Set(pooled.map(r => r.f.trapPred
     h = 1.96 * m.se[k - 1];
   const x = n => 'x' + Math.exp(n).toFixed(2);
   console.log(
-    `\nln(s) = kind(${kinds.join('/')}) + g*ln(cells/49) + c*trapPredicted ` +
+    `\nln(s) = kind(${kinds.join('/')})${mixed ? ' + g*ln(cells/49)' : ''} + c*trapPredicted ` +
       `(${pooled.length} rows, ${m.puzzles} puzzles)`,
   );
   console.log(
-    `  size exponent g ${m.b[k - 2].toFixed(2)} ± ${(1.96 * m.se[k - 2]).toFixed(2)}` +
-      ' (1 = time proportional to cells)',
+    mixed
+      ? `  size exponent g ${m.b[k - 2].toFixed(2)} ± ${(1.96 * m.se[k - 2]).toFixed(2)}` +
+          ' (1 = time proportional to cells)'
+      : '  size exponent g: not identifiable, every row has the same board size',
   );
   console.log(
     `  c ${c.toFixed(2)} ± ${h.toFixed(2)} = ${x(c)} per grade ` +
