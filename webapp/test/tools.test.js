@@ -623,3 +623,43 @@ test('apply-points: refuses without gate A, dry run writes nothing, --write copi
   assert.ok(!/NaN|undefined/.test(dry.stdout.replace(/\[NaN[^\]]*\]/g, '')), 'no NaN/undefined');
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('pre-commit guard: ratings.json is not committed with the code of the fits', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-'));
+  // Without the GIT_* variables of a surrounding hook: they point git at the real repository.
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')),
+  );
+  const run = (cmd, args) => spawnSync(cmd, args, { cwd: dir, env, encoding: 'utf8' });
+  const git = (...args) =>
+    run('git', [
+      '-c',
+      'user.name=t',
+      '-c',
+      'user.email=t@t',
+      '-c',
+      'commit.gpgsign=false',
+      ...args,
+    ]);
+  const stage = (file, text) => {
+    fs.mkdirSync(path.join(dir, path.dirname(file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), text);
+    git('add', file);
+  };
+  const trap = (code, model) => `${code}\n// <TRAP_MODEL>\n${model}\n// </TRAP_MODEL>\n`;
+  const script = new URL('../tools/pre-commit-refresh.sh', import.meta.url).pathname;
+  const guard = () => run('bash', [script, 'guard']).status;
+  git('init', '-q');
+  stage('webapp/tools/ratings.json', '[]');
+  stage('webapp/src/core/trap.js', trap('code', 'old model'));
+  git('commit', '-qm', 'base', '--no-verify');
+
+  stage('webapp/tools/ratings.json', '[1]');
+  stage('webapp/src/core/trap.js', trap('code', 'new model'));
+  assert.equal(guard(), 0, 'ratings with a refitted block');
+  stage('webapp/src/core/trap.js', trap('other code', 'new model'));
+  assert.equal(guard(), 1, 'ratings with a change of the code');
+  git('reset', '-q', '--', 'webapp/tools/ratings.json');
+  assert.equal(guard(), 0, 'code without ratings');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
