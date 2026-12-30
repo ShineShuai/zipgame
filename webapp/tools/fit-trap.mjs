@@ -2,6 +2,7 @@
 //   node tools/fit-trap.mjs [tools/ratings.json] [--features trapMax,trapTop3,altFrac,lTr] [--lambda 10] [--cuts anchors|fit|round]
 //                           [--anchor-weight 3] [--ladder-work-cap N] [--path-cap 50000000] [--cap 1000000] [--write]
 //                           [--points a,b,c,d] [--json FILE] [--target FILE] [--name TRAP_MODEL]
+//                           [--all] [--check]
 // Grade = the ridge score cut at TRAP_MODEL.cuts. --cuts anchors (default) fits only the 0|1 and 3|4 boundaries and spaces
 // the others evenly (2 parameters, least overfit); fit = all five free (more anchor hits, but the 4|5 cut is overfit);
 // round = the old round(score). The cuts are fitted on the training part of every leave-one-out fold too, so the printed
@@ -23,15 +24,26 @@
 // --name NAME: the block --write rewrites (default TRAP_MODEL, the badge). TRAP_FREE_MODEL is the
 //   ladder-free candidate:
 //   node tools/fit-trap.mjs --features trapTop3,trapSum,segLen --name TRAP_FREE_MODEL --write
+// --all: every model block of trap.js, each with the features, lambda and cuts it records, in one
+//   pass (the metrics, most of the run time, are computed once). What the pre-commit hook runs.
+// --check: write nothing; exit 1 when a block of trap.js is not what this run gives (CI runs it).
 import fs from 'node:fs';
 import { parse } from '../src/core/format.js';
-import { trapMetrics, TRAP_CFG, capGradeBySize } from '../src/core/trap.js';
+import {
+  trapMetrics,
+  TRAP_CFG,
+  TRAP_MODEL,
+  TRAP_FREE_MODEL,
+  capGradeBySize,
+} from '../src/core/trap.js';
 import { gradesFor } from '../src/core/grades.js';
 import { ratingWeight, UNSURE_WEIGHT } from '../src/core/ratings-io.js';
 import { evalCap, OFFLINE_PATH_CAP } from './lib.mjs';
 
 const args = process.argv.slice(2);
 const WRITE = args.includes('--write');
+const CHECK = args.includes('--check');
+const ALL = args.includes('--all');
 const opt = (name, dflt) => {
   const i = args.indexOf('--' + name);
   return i >= 0 ? args[i + 1] : dflt;
@@ -65,10 +77,28 @@ if (!['anchors', 'fit', 'round'].includes(CUTS_MODE)) {
   console.error('--cuts must be anchors, fit or round');
   process.exit(1);
 }
-const WORKCAP = +opt('ladder-work-cap', TRAP_CFG.ladderWorkCap);
-if (WRITE && WORKCAP !== TRAP_CFG.ladderWorkCap) {
+if (ALL && ['features', 'name', 'lambda', 'cuts', 'json'].some(k => args.includes('--' + k))) {
   console.error(
-    `--write needs the production --ladder-work-cap (${TRAP_CFG.ladderWorkCap}): lTr depends on it`,
+    '--all takes each recipe from trap.js: no --features/--name/--lambda/--cuts/--json',
+  );
+  process.exit(1);
+}
+if (CHECK && (WRITE || opt('points'))) {
+  console.error('--check writes nothing: no --write or --points');
+  process.exit(1);
+}
+const MODELS = ALL
+  ? Object.entries({ TRAP_MODEL, TRAP_FREE_MODEL }).map(([name, { features, fit }]) => ({
+      name,
+      features,
+      lambda: fit.lambda,
+      cutsMode: fit.cuts,
+    }))
+  : [{ name: NAME, features, lambda, cutsMode: CUTS_MODE }];
+const WORKCAP = +opt('ladder-work-cap', TRAP_CFG.ladderWorkCap);
+if ((WRITE || CHECK) && WORKCAP !== TRAP_CFG.ladderWorkCap) {
+  console.error(
+    `--write/--check need the production --ladder-work-cap (${TRAP_CFG.ladderWorkCap}): lTr uses it`,
   );
   process.exit(1);
 }
@@ -125,14 +155,6 @@ const wsd = (a, w) => {
     ) || 1
   );
 };
-const stats = Object.fromEntries(
-  features.map(k => {
-    const c = rows.map(r => r.t[k]);
-    return [k, { mean: wmean(c, W), sd: wsd(c, W) }];
-  }),
-);
-const design = r => [1, ...features.map(k => (r.t[k] - stats[k].mean) / stats[k].sd)];
-
 // ridge (intercept unpenalised), Gaussian elimination
 // Weighted ridge (intercept unpenalised): row i counts w[i] times — 1 for a sure rating, UNSURE_WEIGHT for an unsure one.
 function ridge(X, y, lam, w = y.map(() => 1)) {
@@ -166,8 +188,6 @@ function ridge(X, y, lam, w = y.map(() => 1)) {
   return coef;
 }
 const dot = (x, w) => x.reduce((s, v, i) => s + v * w[i], 0);
-
-const X = rows.map(design);
 
 // ---- cutpoints: the score thresholds between grades 0|1 .. 4|5 (grade = how many a score has reached)
 const isAnchor = h => h <= 0.5 || h >= 3.5;
@@ -218,33 +238,6 @@ function fitCuts(pred, h, wt, mode) {
   return cuts;
 }
 const cutWeights = (h, wt) => h.map((v, i) => wt[i] * (isAnchor(v) ? ANCHOR_W : 1));
-const ridgeFit = idx =>
-  ridge(
-    idx.map(j => X[j]),
-    idx.map(j => H[j]),
-    lambda,
-    idx.map(j => W[j]),
-  );
-const loo = [],
-  looGrade = [];
-rows.forEach((r, i) => {
-  const idx = rows.map((_, j) => j).filter(j => j !== i),
-    co = ridgeFit(idx);
-  const trainPred = idx.map(j => dot(X[j], co)),
-    h = idx.map(j => H[j]);
-  const cuts = fitCuts(
-    trainPred,
-    h,
-    cutWeights(
-      h,
-      idx.map(j => W[j]),
-    ),
-    CUTS_MODE,
-  );
-  loo.push(dot(X[i], co));
-  looGrade.push(capGradeBySize(gradeAt(loo[i], cuts), r.n));
-});
-
 function rank(a) {
   const idx = a.map((v, i) => [v, i]).sort((x, y) => x[0] - y[0]),
     r = [];
@@ -291,62 +284,99 @@ if (skipped.length)
   console.log(
     `skipped ${skipped.length} of ${rated.length} ratings (0-based index in the file): ${skipped.join('; ')}`,
   );
-console.log(
-  `n=${n} rated puzzles (${nUnsure} unsure, counted at weight ${UNSURE_WEIGHT}), features=${features.join(',')}, lambda=${lambda}`,
-);
-report(
-  'predict-median baseline',
-  H.map(() => H.slice().sort((a, b) => a - b)[n >> 1]),
-);
-report(
-  'shipped decisionNodes',
-  rows.map(r => r.shipped),
-);
-report(
-  'shipped combined',
-  rows.map(r => r.combined),
-);
-for (const k of features)
-  console.log(
-    `single: ${k}`.padEnd(28),
-    'rho',
-    spearman(
-      rows.map(r => r.t[k]),
-      H,
-    )
-      .toFixed(2)
-      .padStart(5),
+function fit({ name, features, lambda, cutsMode }) {
+  const stats = Object.fromEntries(
+    features.map(k => {
+      const c = rows.map(r => r.t[k]);
+      return [k, { mean: wmean(c, W), sd: wsd(c, W) }];
+    }),
   );
-report('trap grade, rounded (LOO)', loo);
-report(`trap grade, cuts=${CUTS_MODE} (LOO)`, loo, looGrade);
+  const design = r => [1, ...features.map(k => (r.t[k] - stats[k].mean) / stats[k].sd)];
 
-const looStats = report.last; // the cut-based line above
-// Anchor hits: the easy and hard ratings the badge must get right (the app showed 0 of 17 easy as 0, no hard as 4+ before the cuts).
-const easy = rows.map((r, i) => (r.human <= 0.5 ? i : -1)).filter(i => i >= 0),
-  hard = rows.map((r, i) => (r.human >= 3.5 ? i : -1)).filter(i => i >= 0);
-const looAnchors = {
-  easy: [easy.filter(i => looGrade[i] === 0).length, easy.length],
-  hard3: [hard.filter(i => looGrade[i] >= 3).length, hard.length],
-  hard4: [hard.filter(i => looGrade[i] >= 4).length, hard.length],
-};
-console.log(
-  `anchor hits (LOO): rated <= 0.5 -> badge 0: ${looAnchors.easy.join('/')} | rated >= 3.5 -> badge >= 3: ${looAnchors.hard3.join('/')}, >= 4: ${looAnchors.hard4.join('/')}`,
-);
-console.log(
-  'badges produced (LOO), grades 0..5:',
-  [0, 1, 2, 3, 4, 5].map(g => looGrade.filter(v => v === g).length).join(' / '),
-);
-const w = ridge(X, H, lambda, W);
-const finalPred = X.map(x => dot(x, w));
-const cuts = fitCuts(finalPred, H, cutWeights(H, W), CUTS_MODE).map(c => +c.toFixed(4));
-// The block is written in the shape Biome prints (format:check, check-width.js): `fit` always
-// expanded, array items separated by ", ".
-const anchors = Object.entries(looAnchors)
-  .map(([key, pair]) => `${key}: [${pair.join(', ')}]`)
-  .join(', ');
-const obj = m => '{ ' + features.map(k => `${k}: ${m[k]}`).join(', ') + ' }';
-const block = `// <${NAME}>
-export const ${NAME} = {
+  const X = rows.map(design);
+  const ridgeFit = idx =>
+    ridge(
+      idx.map(j => X[j]),
+      idx.map(j => H[j]),
+      lambda,
+      idx.map(j => W[j]),
+    );
+  const loo = [],
+    looGrade = [];
+  rows.forEach((r, i) => {
+    const idx = rows.map((_, j) => j).filter(j => j !== i),
+      co = ridgeFit(idx);
+    const trainPred = idx.map(j => dot(X[j], co)),
+      h = idx.map(j => H[j]);
+    const cuts = fitCuts(
+      trainPred,
+      h,
+      cutWeights(
+        h,
+        idx.map(j => W[j]),
+      ),
+      cutsMode,
+    );
+    loo.push(dot(X[i], co));
+    looGrade.push(capGradeBySize(gradeAt(loo[i], cuts), r.n));
+  });
+
+  console.log(
+    `n=${n} rated puzzles (${nUnsure} unsure, counted at weight ${UNSURE_WEIGHT}), features=${features.join(',')}, lambda=${lambda}`,
+  );
+  report(
+    'predict-median baseline',
+    H.map(() => H.slice().sort((a, b) => a - b)[n >> 1]),
+  );
+  report(
+    'shipped decisionNodes',
+    rows.map(r => r.shipped),
+  );
+  report(
+    'shipped combined',
+    rows.map(r => r.combined),
+  );
+  for (const k of features)
+    console.log(
+      `single: ${k}`.padEnd(28),
+      'rho',
+      spearman(
+        rows.map(r => r.t[k]),
+        H,
+      )
+        .toFixed(2)
+        .padStart(5),
+    );
+  report('trap grade, rounded (LOO)', loo);
+  report(`trap grade, cuts=${cutsMode} (LOO)`, loo, looGrade);
+
+  const looStats = report.last; // the cut-based line above
+  // Anchor hits: the easy and hard ratings the badge must get right (the app showed 0 of 17 easy as 0, no hard as 4+ before the cuts).
+  const easy = rows.map((r, i) => (r.human <= 0.5 ? i : -1)).filter(i => i >= 0),
+    hard = rows.map((r, i) => (r.human >= 3.5 ? i : -1)).filter(i => i >= 0);
+  const looAnchors = {
+    easy: [easy.filter(i => looGrade[i] === 0).length, easy.length],
+    hard3: [hard.filter(i => looGrade[i] >= 3).length, hard.length],
+    hard4: [hard.filter(i => looGrade[i] >= 4).length, hard.length],
+  };
+  console.log(
+    `anchor hits (LOO): rated <= 0.5 -> badge 0: ${looAnchors.easy.join('/')} | rated >= 3.5 -> badge >= 3: ${looAnchors.hard3.join('/')}, >= 4: ${looAnchors.hard4.join('/')}`,
+  );
+  console.log(
+    'badges produced (LOO), grades 0..5:',
+    [0, 1, 2, 3, 4, 5].map(g => looGrade.filter(v => v === g).length).join(' / '),
+  );
+  const w = ridge(X, H, lambda, W);
+  const finalPred = X.map(x => dot(x, w));
+  const cuts = fitCuts(finalPred, H, cutWeights(H, W), cutsMode).map(c => +c.toFixed(4));
+  // The block is written in the shape Biome prints (format:check, check-width.js): `fit` always
+  // expanded, array items separated by ", ".
+  const anchors = Object.entries(looAnchors)
+    .map(([key, pair]) => `${key}: [${pair.join(', ')}]`)
+    .join(', ');
+  const obj = m => '{ ' + features.map(k => `${k}: ${m[k]}`).join(', ') + ' }';
+  const block = `// <${name}>
+export const ${name} = {
   features: [${features.map(k => `'${k}'`).join(', ')}],
   mean: ${obj(Object.fromEntries(features.map(k => [k, +stats[k].mean.toFixed(4)])))},
   sd: ${obj(Object.fromEntries(features.map(k => [k, +stats[k].sd.toFixed(4)])))},
@@ -359,36 +389,41 @@ export const ${NAME} = {
     lambda: ${lambda},
     looRho: ${+looStats.rho.toFixed(2)},
     looMae: ${+looStats.mae.toFixed(2)},
-    cuts: '${CUTS_MODE}',
+    cuts: '${cutsMode}',
     looAnchors: { ${anchors} },
   },
 };
-// </${NAME}>`;
-const per = f => Object.fromEntries(features.map((k, i) => [k, f(k, i)]));
-const modelOut = {
-  features,
-  mean: per(k => +stats[k].mean.toFixed(4)),
-  sd: per(k => +stats[k].sd.toFixed(4)),
-  w: per((_k, i) => +w[i + 1].toFixed(4)),
-  b: +w[0].toFixed(4),
-  cuts,
-  fit: {
-    n,
-    of: rated.length,
-    lambda,
-    looRho: +looStats.rho.toFixed(2),
-    looMae: +looStats.mae.toFixed(2),
-    cuts: CUTS_MODE,
-    looAnchors,
-  },
-};
-const looPreds = loo; // the block below names its own summary `loo`
+// </${name}>`;
+  const per = f => Object.fromEntries(features.map((k, i) => [k, f(k, i)]));
+  const modelOut = {
+    features,
+    mean: per(k => +stats[k].mean.toFixed(4)),
+    sd: per(k => +stats[k].sd.toFixed(4)),
+    w: per((_k, i) => +w[i + 1].toFixed(4)),
+    b: +w[0].toFixed(4),
+    cuts,
+    fit: {
+      n,
+      of: rated.length,
+      lambda,
+      looRho: +looStats.rho.toFixed(2),
+      looMae: +looStats.mae.toFixed(2),
+      cuts: cutsMode,
+      looAnchors,
+    },
+  };
+  return { name, block, modelOut, looStats, looGrade, loo };
+}
+const fits = MODELS.map(fit);
+const names = fits.map(f => f.name).join(' and ');
+const target = opt('target') || new URL('../src/core/trap.js', import.meta.url);
 if (opt('json')) {
+  const [{ modelOut, looStats, looGrade, loo: looPreds }] = fits;
   const badges = [0, 1, 2, 3, 4, 5].map(g => looGrade.filter(v => v === g).length);
   const loo = {
     rho: looStats.rho,
     mae: looStats.mae,
-    anchors: looAnchors,
+    anchors: modelOut.fit.looAnchors,
     badges,
     n,
     of: rated.length,
@@ -401,15 +436,29 @@ if (opt('json')) {
   }));
   fs.writeFileSync(opt('json'), JSON.stringify({ points: POINTS, model: modelOut, loo, ratings }));
 }
-if (WRITE) {
-  const target = opt('target') || new URL('../src/core/trap.js', import.meta.url);
+if (CHECK) {
   const src = fs.readFileSync(target, 'utf8');
-  const re = new RegExp(`// <${NAME}>[\\s\\S]*?// </${NAME}>`);
-  if (!re.test(src)) {
-    console.error(`markers // <${NAME}> ... // </${NAME}> not found in ${target}`);
+  const stale = fits.filter(f => !src.includes(f.block));
+  if (stale.length) {
+    console.error(
+      `\nSTALE in trap.js: ${stale.map(f => f.name).join(', ')}. ` +
+        'This code and these ratings give:\n' +
+        stale.map(f => f.block).join('\n') +
+        '\nRefit and commit: FORCE=1 pre-commit run refresh-labels --all-files',
+    );
     process.exit(1);
   }
-  let out = src.replace(re, () => block);
+  console.log(`\ncurrent: ${names}`);
+} else if (WRITE) {
+  let out = fs.readFileSync(target, 'utf8');
+  for (const { name, block } of fits) {
+    const re = new RegExp(`// <${name}>[\\s\\S]*?// </${name}>`);
+    if (!re.test(out)) {
+      console.error(`markers // <${name}> ... // </${name}> not found in ${target}`);
+      process.exit(1);
+    }
+    out = out.replace(re, () => block);
+  }
   if (opt('points')) {
     // the points belong to the model: the features were computed with them
     const pre = /(export const TRAP_CFG = \{[^}]*?\bpoints: )\[[^\]]*\]/;
@@ -420,11 +469,15 @@ if (WRITE) {
     out = out.replace(pre, (_, head) => `${head}[${POINTS.join(', ')}]`);
   }
   fs.writeFileSync(target, out);
-  const what = opt('points') ? `${NAME} and TRAP_CFG.points` : NAME;
+  const what = opt('points') ? `${names} and TRAP_CFG.points` : names;
+  const stats = fits
+    .map(f => `LOO rho ${f.looStats.rho.toFixed(2)}, MAE ${f.looStats.mae.toFixed(2)}`)
+    .join('; ');
   console.log(
-    `\nwrote ${what} to ${opt('target') || 'src/core/trap.js'} (n=${n}, LOO rho ` +
-      `${looStats.rho.toFixed(2)}, MAE ${looStats.mae.toFixed(2)})`,
+    `\nwrote ${what} to ${opt('target') || 'src/core/trap.js'} (n=${rows.length}, ${stats})`,
   );
 } else {
-  console.log('\nPaste into src/core/trap.js (or rerun with --write):\n' + block);
+  console.log(
+    '\nPaste into src/core/trap.js (or rerun with --write):\n' + fits.map(f => f.block).join('\n'),
+  );
 }

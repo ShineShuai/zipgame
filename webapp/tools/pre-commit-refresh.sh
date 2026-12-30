@@ -29,8 +29,8 @@ labels() {
     return
   fi
 
-  step "fit-trap --write"
-  run node tools/fit-trap.mjs --write
+  step "fit-trap --all --write"
+  run node tools/fit-trap.mjs --all --write
   local trap_changed=0
   git diff --quiet -- src/core/trap.js || trap_changed=1
 

@@ -616,6 +616,8 @@ test('apply-points: refuses without gate A, dry run writes nothing, --write copi
   const text = fs.readFileSync(at('trap-copy.mjs'), 'utf8');
   assert.ok(!text.includes('points: [0, 1, 3, 5]'), 'the old points are gone');
   assert.ok(/points: \[0\.\d+, 1, /.test(text), 'the copy has the new points');
+  const free = text.slice(text.indexOf('// <TRAP_FREE_MODEL>'));
+  assert.ok(free.includes(`of: ${sub.length},`), 'TRAP_FREE_MODEL is refitted with them');
   assert.deepStrictEqual(node('--check', at('trap-copy.mjs')).status, 0, 'and still parses');
   assert.deepStrictEqual(sha(trapJs), before, 'src/core/trap.js untouched');
   assert.ok(!/NaN|undefined/.test(dry.stdout.replace(/\[NaN[^\]]*\]/g, '')), 'no NaN/undefined');

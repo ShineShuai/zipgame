@@ -227,5 +227,5 @@ console.log(
 const trapOf = TRAP_MODEL.fit && (TRAP_MODEL.fit.of ?? TRAP_MODEL.fit.n); // ratings.json size at fit time (n can be smaller: unsolvable puzzles are skipped)
 if (trapOf != null && trapOf !== R.length)
   console.log(
-    `WARNING: the trap model was fitted from a ratings.json of ${trapOf} ratings, now it has ${R.length}: run node tools/fit-trap.mjs --write first, then this tool again`,
+    `WARNING: the trap model was fitted from a ratings.json of ${trapOf} ratings, now it has ${R.length}: run node tools/fit-trap.mjs --all --write first, then this tool again`,
   );

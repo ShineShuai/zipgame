@@ -47,7 +47,7 @@ export const TRAP_CFG = {
 // Hard ceiling of the grade by board size (a 5x5 never grades above 2, a 6x6 never above 3).
 export const SIZE_GRADE_CAP = { 5: 2, 6: 3 };
 
-// Ridge weights fitted to hand ratings. Do not edit by hand: `node tools/fit-trap.mjs <ratings.json> --write`
+// Ridge weights fitted to hand ratings. Do not edit by hand: `node tools/fit-trap.mjs <ratings.json> --all --write`
 // rewrites everything between the two marker comments (weights + `fit` = how many ratings and how well it did).
 // pred = b + sum w[k] * (x[k]-mean[k])/sd[k] is on the human 0-5 scale; grade = how many of `cuts` pred has
 // reached (clamped to 0-5; no `cuts` = round(pred), the old rule). Rounding a ridge fit can never reach 0, 4
@@ -79,24 +79,24 @@ export const TRAP_MODEL = {
 // badge (design app; hold-V in the play app). The same kind of ridge fit, over trapTop3,
 // trapSum (trap points per cell) and segLen (cells between two numbers, i.e. the number
 // count). It needs the trap profile only, no ladder run. Not used for the badge, the
-// generator or the daily game. Refit: `node tools/fit-trap.mjs --features
-// trapTop3,trapSum,segLen --name TRAP_FREE_MODEL --write`.
+// generator or the daily game. Refit together with TRAP_MODEL:
+// `node tools/fit-trap.mjs --all --write`.
 // <TRAP_FREE_MODEL>
 export const TRAP_FREE_MODEL = {
   features: ['trapTop3', 'trapSum', 'segLen'],
-  mean: { trapTop3: 15.1968, trapSum: 0.4402, segLen: 7.6672 },
-  sd: { trapTop3: 7.115, trapSum: 0.2247, segLen: 1.5253 },
-  w: { trapTop3: 0.7608, trapSum: -0.3167, segLen: 0.2599 },
-  b: 1.9363,
-  cuts: [0.8755, 1.5965, 2.3176, 3.0386, 3.7596],
+  mean: { trapTop3: 15.6752, trapSum: 0.4493, segLen: 7.655 },
+  sd: { trapTop3: 6.9723, trapSum: 0.218, segLen: 1.4491 },
+  w: { trapTop3: 0.7098, trapSum: -0.278, segLen: 0.2628 },
+  b: 1.9487,
+  cuts: [0.9832, 1.6329, 2.2826, 2.9322, 3.5819],
   fit: {
-    n: 161,
-    of: 161,
+    n: 188,
+    of: 188,
     lambda: 10,
-    looRho: 0.64,
-    looMae: 0.73,
+    looRho: 0.61,
+    looMae: 0.77,
     cuts: 'anchors',
-    looAnchors: { easy: [3, 17], hard3: [13, 21], hard4: [4, 21] },
+    looAnchors: { easy: [3, 17], hard3: [16, 24], hard4: [4, 24] },
   },
 };
 // </TRAP_FREE_MODEL>

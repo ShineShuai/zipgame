@@ -179,7 +179,7 @@ const say = {
     `${res.puzzles}/${RULE.minPuzzles} puzzles`,
   PARTIAL: res.gate.A
     ? 'only A: the weights differ from the hand-set points, the new score is not better than ' +
-      "today's grade yet: update TRAP_CFG.points, then refit TRAP_MODEL (fit-trap.mjs --write)"
+      "today's grade yet: update TRAP_CFG.points, then refit (fit-trap.mjs --all --write)"
     : 'only B: the new score predicts better, its weights do not differ from the hand-set ones',
 };
 const yes = ok => (ok ? 'pass' : 'fail');
