@@ -21,7 +21,7 @@ import { TRAP_CFG, TRAP_MODEL, SIZE_GRADE_CAP, trapMetrics, modelFor } from './t
 import { generateTargeted, targetBand, TARGET_CFG } from './gen/target.js';
 import { ladder, wideFrac, grade as ladderGrade } from './ladder.js';
 import { symmetryKey } from './ratings-io.js';
-import { parse, serialize } from './format.js';
+import { parse, serialize, gradeComment } from './format.js';
 import { slotSeed, dayOfDate } from './gotd-schedule.js';
 
 export const GOTD_CFG = {
@@ -210,6 +210,7 @@ export function publishedText(puzzle, entry, verdict = null, origin = []) {
     `gotd ${entry.id} gen ${entry.stamp} made-for ${entry.slot} model-grade ${entry.trap.grade} score ${entry.trap.pred}`,
     ...origin,
   ];
+  if (verdict?.human !== undefined) comments.push(gradeComment(verdict.human));
   if (verdict)
     comments.push(
       `review ${verdict.human !== undefined ? `human ${verdict.human}` : 'unrated'}${verdict.unsure ? ' unsure' : ''} solved ${verdict.solved ? 'yes' : 'no'} takebacks ${verdict.takebacks}`,
@@ -223,9 +224,9 @@ export const autoAttempt = text => {
   const m = text.match(/^# auto attempt (\d+)$/m);
   return m ? Number(m[1]) : null;
 };
-// A draft may be replaced until its due time, 00:00 UTC of the day before it is played.
-export const isDraft = (text, date, today) =>
-  autoAttempt(text) !== null && dayOfDate(date) >= today + 2;
+// A day may be changed until its due time, 00:00 UTC of the day before it is played.
+export const notDue = (date, today) => dayOfDate(date) >= today + 2;
+export const isDraft = (text, date, today) => autoAttempt(text) !== null && notDue(date, today);
 // A draft as a candidate of the review panel, read back from the comment of publishedText.
 export function draftCandidate(text, date) {
   const m = text.match(/^# gotd (\S+) gen (\S+) made-for \d+ model-grade (\d) score (\S+)$/m);

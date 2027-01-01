@@ -45,6 +45,22 @@ export function commentTimes(text) {
   return out;
 }
 
+// The grade a Game-of-Day file sets for itself, shown to players instead of the model's:
+// `# grade 2 from rating 2.75` (the rating part is optional in a hand edit).
+const GRADE_LINE = /^# grade ([0-5])(?: from rating (\d(?:\.\d+)?))?[ \t\r]*$/m;
+export function dayGrade(text) {
+  const m = text.match(GRADE_LINE);
+  return m && { grade: Number(m[1]), rating: m[2] === undefined ? null : Number(m[2]) };
+}
+// the comment for a hand rating: the grade is the rating rounded down
+export const gradeComment = rating => `grade ${Math.floor(rating)} from rating ${rating}`;
+export const withDayGrade = (text, rating) => {
+  const line = `# ${gradeComment(rating)}`;
+  return GRADE_LINE.test(text)
+    ? text.replace(GRADE_LINE, line)
+    : `${text.replace(/\n*$/, '\n')}${line}\n`;
+};
+
 const cellKey = (n, cell) => `${(cell / n) | 0},${cell % n}`;
 
 // The portal pairs in canonical order: the lower cell of each pair first, the pairs by their lower

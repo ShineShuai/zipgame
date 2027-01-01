@@ -1,5 +1,5 @@
 import { dailySeed } from '../core/rng.js';
-import { parse } from '../core/format.js';
+import { parse, dayGrade } from '../core/format.js';
 import { validate, ALGO_VERSION } from '../core/model.js';
 
 export const utcDayNumber = d =>
@@ -75,9 +75,12 @@ export async function fetchGameOfDayFor(date, { fresh = false } = {}) {
       fresh ? { cache: 'no-store' } : undefined,
     );
     if (!res.ok) return null;
-    const p = parse(await res.text());
+    const text = await res.text(),
+      p = parse(text);
     if (!validate(p).ok) return null;
     p.gotdDate = date;
+    const own = dayGrade(text);
+    if (own) p.gotdGrade = own.grade;
     return p;
   } catch (e) {
     console.warn('fetchGameOfDay failed:', e);

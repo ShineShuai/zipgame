@@ -70,6 +70,8 @@ committed. Unsupervised: `auto` (workflow `gotd-auto.yml`) writes a draft day fi
 day of the next 14. A draft may be replaced until 00:00 UTC of the day before: `auto --redo
 YYYYMMDD`, or in the design app "Check upcoming" and then `promote`. Set `GOTD_AHEAD=1` so that
 production holds tomorrow at most.
+Grade: an approved day's rating, rounded down, is written as `# grade 2 from rating 2.75` by `promote`
+(days not due yet) and shown to players instead of the model's; without a rating the model's stays.
 Ratings: design app "Self-check" measures how steady you are (`harvest --repeats selfcheck.json`);
 `harvest` also stores solve times, and `fit-trap.mjs --all --time-weight 0.5 --write` fits with them.
 Sizes: `src/core/gotd-schedule.js` gives every day its size as a function of the date alone (shuffled 28-day bag: 7 and 8 most, 6 and 9 less, 10 and 11 occasionally; big sizes at least 3 days apart; pinned by a golden list in `test/gotd-gen.js`).
