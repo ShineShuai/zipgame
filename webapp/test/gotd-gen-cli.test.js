@@ -24,7 +24,7 @@ import {
   parseRatingsJson,
 } from '../src/core/ratings-io.js';
 import { makeVerdict, formatVerdicts, parseVerdicts } from '../src/core/gotd-verdict.js';
-import { genStamp } from '../src/core/gotd-gen.js';
+import { genStamp, puzzleId } from '../src/core/gotd-gen.js';
 
 const tool = fileURLToPath(new URL('../tools/gotd-gen.mjs', import.meta.url));
 const FROZEN_QUEUE = fileURLToPath(new URL('./fixtures/gotd-queue', import.meta.url));
@@ -869,5 +869,37 @@ test(
         .sort(),
       [1, 3, 4],
     );
+  },
+);
+
+test(
+  'gotd-gen promote: an approved candidate replaces an open draft, an approved draft stays',
+  FAST,
+  () => {
+    const w = world('draft'),
+      [c7] = w.index().candidates;
+    // today + 2 and the next 7x7 day of the schedule
+    const kept = path.join(w.pub, '20261127.txt'),
+      open = path.join(w.pub, '20261129.txt');
+    const draft = end => `size 7\ncheckpoints 0,0=1 ${end}=2\nwalls\n# auto attempt 0\n`;
+    fs.writeFileSync(kept, draft('6,6'));
+    fs.writeFileSync(open, draft('0,6'));
+    const id = puzzleId(symmetryKey(draft('6,6')));
+    const approved = w.say({ id, size: 7, stamp: c7.stamp, trap: c7.trap }, 2, {
+      verdict: 'approve',
+    });
+    const due = path.join(w.pub, '20261126.txt'); // tomorrow: too late to reject
+    fs.writeFileSync(due, draft('6,4'));
+    const late = w.say(
+      { id: puzzleId(symmetryKey(draft('6,4'))), size: 7, stamp: c7.stamp, trap: c7.trap },
+      1,
+    );
+    w.verdicts([w.say(c7, 3), approved, late]);
+    const r = w.cli('promote', '--today', '20261125');
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout + r.stderr, /20261126: rejected after its due time/);
+    assert.equal(fs.readFileSync(due, 'utf8'), draft('6,4'));
+    assert.equal(fs.readFileSync(kept, 'utf8'), draft('6,6'));
+    assert.match(fs.readFileSync(open, 'utf8'), new RegExp(`gotd ${c7.id} `));
   },
 );

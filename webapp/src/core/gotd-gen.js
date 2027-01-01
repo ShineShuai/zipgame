@@ -22,7 +22,7 @@ import { generateTargeted, targetBand, TARGET_CFG } from './gen/target.js';
 import { ladder, wideFrac, grade as ladderGrade } from './ladder.js';
 import { symmetryKey } from './ratings-io.js';
 import { parse, serialize } from './format.js';
-import { slotSeed } from './gotd-schedule.js';
+import { slotSeed, dayOfDate } from './gotd-schedule.js';
 
 export const GOTD_CFG = {
   grade: 3, // Hard or harder: the trap grade (Play badge) 3 and above
@@ -216,4 +216,28 @@ export function publishedText(puzzle, entry, verdict = null, origin = []) {
     );
   const times = verdict?.solved && verdict.playS != null ? { playS: verdict.playS } : undefined;
   return serialize(puzzle, { comments, times }) + '\n';
+}
+
+// ---- drafts: days that `gotd-gen.mjs auto` wrote ----
+export const autoAttempt = text => {
+  const m = text.match(/^# auto attempt (\d+)$/m);
+  return m ? Number(m[1]) : null;
+};
+// A draft may be replaced until its due time, 00:00 UTC of the day before it is played.
+export const isDraft = (text, date, today) =>
+  autoAttempt(text) !== null && dayOfDate(date) >= today + 2;
+// A draft as a candidate of the review panel, read back from the comment of publishedText.
+export function draftCandidate(text, date) {
+  const m = text.match(/^# gotd (\S+) gen (\S+) made-for \d+ model-grade (\d) score (\S+)$/m);
+  return (
+    m && {
+      id: m[1],
+      size: parse(text).n,
+      stamp: m[2],
+      trap: { grade: Number(m[3]), pred: Number(m[4]) },
+      slot: date,
+      date,
+      text,
+    }
+  );
 }

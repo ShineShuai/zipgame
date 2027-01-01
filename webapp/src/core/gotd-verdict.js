@@ -13,7 +13,7 @@
 // been published or rejected (the graduation gate counts the history).
 // Rated verdicts are also labels for the grading: `harvestRatings` turns them into rows of tools/ratings.json, the one file every fit reads (fit-trap, gotd-fit, ...).
 import { ratingFromSelection, ratingKey, symmetryKey } from './ratings-io.js';
-import { puzzleId } from './gotd-gen.js';
+import { puzzleId, isDraft } from './gotd-gen.js';
 
 export const VERDICTS_VERSION = 1;
 export const APPROVE_MIN = 3;
@@ -215,13 +215,20 @@ export function verdictConflicts(a, b) {
   return out;
 }
 
+// Is this day file a draft of `auto` that manual work may still replace? One that a verdict
+// approved is not.
+export const isOpenDraft = (text, date, today, verdicts) =>
+  isDraft(text, date, today) &&
+  !verdicts.some(v => v.verdict === 'approve' && v.id === puzzleId(symmetryKey(text)));
+
 // The rated verdicts as new rows of tools/ratings.json (the file every fit reads; a verdict feeds none by itself).
 //   verdicts   one per id, each with its `key` (the caller finds it in the puzzle files for an older verdict, see tools/gotd-gen.mjs harvest); one without is `unresolved`
-//   ratings    the rows of ratings.json: { key, human, lo, hi, unsure? }
+//   ratings    the rows of ratings.json: { key, human, lo, hi, unsure?, playS?, ... }
 //   solvedOnly leave out a rating given after giving up (`skipped`): the reviewer judged a puzzle they did not finish
 // -> { add: [{ key, human, lo, hi, unsure?, id }] new puzzles, same: [id] already there with this rating, differs: [{ id, have, got }] already there with another one (kept),
 //      equivalent: [{ id, key }] the same puzzle up to rotation / reflection / renumbering as a row under another key (not added: a duplicate would count twice),
-//      unrated: n, unresolved: [id], skipped: [id] }
+//      unrated: n, unresolved: [id], skipped: [id],
+//      fill: [{ key, playS, ... }] how a row already there was played, when it lacks that }
 // Running it again after the rows were added gives `same` for all of them: nothing is added twice.
 export function harvestRatings(verdicts, ratings, { solvedOnly = false } = {}) {
   const out = {
@@ -232,7 +239,14 @@ export function harvestRatings(verdicts, ratings, { solvedOnly = false } = {}) {
     unrated: 0,
     unresolved: [],
     skipped: [],
+    fill: [],
   };
+  const played = v => ({
+    ...(v.playS > 0 ? { playS: v.playS } : {}),
+    takebacks: v.takebacks | 0,
+    ...(v.solved ? {} : { gaveUp: true }),
+    at: v.at,
+  });
   const byKey = new Map(ratings.map(r => [ratingKey(r.key), r])),
     bySym = new Map(ratings.map(r => [symmetryKey(r.key), r.key]));
   const row = v => ({
@@ -241,6 +255,7 @@ export function harvestRatings(verdicts, ratings, { solvedOnly = false } = {}) {
     lo: v.lo,
     hi: v.hi,
     ...(v.unsure ? { unsure: true } : {}),
+    ...played(v),
   });
   const same = (r, v) =>
     r.human === v.human &&
@@ -262,8 +277,10 @@ export function harvestRatings(verdicts, ratings, { solvedOnly = false } = {}) {
     }
     const have = byKey.get(v.key);
     if (have) {
-      if (same(have, v)) out.same.push(v.id);
-      else out.differs.push({ id: v.id, have, got: row(v) });
+      if (same(have, v)) {
+        out.same.push(v.id);
+        if (!have.playS) out.fill.push({ key: have.key, ...played(v) });
+      } else out.differs.push({ id: v.id, have, got: row(v) });
       continue;
     }
     if (bySym.has(symmetryKey(v.key))) {

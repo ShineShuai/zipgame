@@ -1,0 +1,73 @@
+# Makes the Game of Day without supervision: every day without a puzzle in the next 14 days gets
+# one (webapp/tools/gotd-gen.mjs auto), committed to main. Nothing is queued in git.
+# A day stays a draft until 00:00 UTC of the day before it is played. To join in:
+#   - regenerate: Actions -> gotd-auto -> Run workflow, redo = YYYYMMDD[,YYYYMMDD]
+#   - or review locally: design app "Check upcoming", then gotd-gen.mjs promote
+# The daily schedule runs only with the repository variable GOTD_AUTO=true. gotd.yml releases the
+# result on its own schedule (GOTD_AHEAD=1 keeps the days after tomorrow off production).
+name: gotd-auto
+
+on:
+  schedule:
+    - cron: '47 17 * * *'
+  workflow_dispatch:
+    inputs:
+      redo:
+        description: Drafts to regenerate, YYYYMMDD[,YYYYMMDD] (days after tomorrow, UTC)
+        default: ''
+
+concurrency:
+  group: gotd-auto
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # the commit of the new days
+  actions: write    # starts webapp-ci, so that the test site shows them
+
+jobs:
+  auto:
+    if: github.event_name == 'workflow_dispatch' || vars.GOTD_AUTO == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0   # for the rebase before the push
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Make the missing days
+        env:
+          REDO: ${{ inputs.redo }}
+        run: |
+          args=(--annotations --summary "$GITHUB_STEP_SUMMARY")
+          [ -z "$REDO" ] || args+=(--redo "$REDO")
+          node webapp/tools/gotd-gen.mjs auto "${args[@]}"
+
+      # A push of the built-in token starts no workflow, so the check of unique-puzzles.yml
+      # runs here.
+      - name: Puzzles are distinct
+        id: check
+        if: ${{ !cancelled() }}
+        run: node webapp/tools/gotd-gen.mjs check --annotations
+
+      - name: Commit and push
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git add demo/GameOfDay
+          if git diff --cached --quiet; then
+            echo "nothing new"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "gotd-auto: new Game of Day drafts"
+          git pull --rebase
+          git push
+          gh workflow run webapp-ci.yml --ref main

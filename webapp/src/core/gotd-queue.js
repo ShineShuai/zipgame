@@ -11,7 +11,7 @@
 // A candidate is made FOR a day (`slot`), but any day of the same size may use it: a day that was published by other means hands its
 // candidates on (planFill `adopt`).
 import { dateOfDay, dayOfDate, sizeForDay } from './gotd-schedule.js';
-import { GOTD_CFG, makeCandidate } from './gotd-gen.js';
+import { GOTD_CFG, makeCandidate, autoAttempt, isDraft } from './gotd-gen.js';
 import { applyVerdicts } from './gotd-verdict.js';
 
 export const INDEX_VERSION = 1;
@@ -83,6 +83,19 @@ export const usable = (c, stamp) =>
 
 const runsSpent = (slot, stamp) =>
   slot && (slot.stamp === undefined || slot.stamp === stamp) ? slot.attempts : 0;
+
+// What `auto` makes: every day without a file from today on, and each `redo` day (drafts only).
+// files: Map(date -> text). -> [{ date, from }], from = the first attempt to try.
+export function planAuto({ today, days, files, redo = [] }) {
+  const fixed = redo.filter(d => !files.has(d) || !isDraft(files.get(d), d, today));
+  if (fixed.length)
+    throw new Error(`not a draft (made by auto and not due yet): ${fixed.join(', ')}`);
+  const open = Array.from({ length: days }, (_, i) => dateOfDay(today + i));
+  return [
+    ...redo.map(date => ({ date, from: autoAttempt(files.get(date)) + 1 })),
+    ...open.filter(date => !files.has(date)).map(date => ({ date, from: 0 })),
+  ];
+}
 
 // Which days need how many candidates.
 //   today      UTC day number          horizon  days from today that get candidates      perSlot  candidates wanted per open day
