@@ -2,14 +2,23 @@
 // The automatic Game of Day: a queue of candidate puzzles that are Hard or harder, distinct from every puzzle we have, with the sizes of a fixed schedule.
 //   node tools/gotd-gen.mjs fill     [--today YYYYMMDD] [--horizon 30] [--per-slot 3] [--max-new 24] [--max-attempts 120] [--no-restamp] [--min-grade 0] [--dry-run] [--summary FILE] [--annotations]
 //   node tools/gotd-gen.mjs promote  [--today YYYYMMDD] [--until YYYYMMDD | --horizon N] [--dry-run] [--summary FILE] [--annotations]   verdicts -> statuses, approved candidates -> published days
+//   node tools/gotd-gen.mjs auto     [--today YYYYMMDD] [--days 14] [--redo YYYYMMDD,...]
+//                                    [--dry-run] [--summary FILE] [--annotations]
 //   node tools/gotd-gen.mjs check    [--annotations]       every puzzle of the published days, the queue and its rejected ones is distinct; index and verdicts.json are valid (exit 1 if not)
 //   node tools/gotd-gen.mjs status   [--today YYYYMMDD] [--horizon N]    stamp, days ahead, queue by size, the next 14 days
 //   node tools/gotd-gen.mjs schedule [--from YYYYMMDD] [--days 28]    the size of each day and how often each size occurs
 //   node tools/gotd-gen.mjs merge    --from FILE[,FILE...] [--dry-run]    verdicts.json files of other devices -> <queue>/verdicts.json (newer wins, a tie goes to reject)
-//   node tools/gotd-gen.mjs harvest  [--from FILE[,FILE...]] [--solved-only] [--dry-run]    rated verdicts -> new rows of the ratings file (the labels of every grading fit)
+//   node tools/gotd-gen.mjs harvest  [--from FILE[,FILE...]] [--repeats FILE] [--solved-only]
+//                                    [--dry-run]   verdicts, solve times, repeats -> ratings
 //   node tools/gotd-gen.mjs keys     [--dry-run]    older verdicts get their puzzle (`key`) from the files, so <queue>/verdicts.json is self-contained
 //   all: [--puzzles DIR] [--queue DIR] [--ratings FILE] [--verdicts FILE]    defaults: demo/GameOfDay, demo/GameOfDay-queue, webapp/tools/ratings.json (next to webapp/),
 //   <queue>/verdicts.json
+// Two ways to the day files; neither needs the queue in git (it is git-ignored).
+// `auto` (CI, unsupervised) writes the first candidate that passes the gates straight into each
+// missing day, marked `# auto attempt N`. Such a day is a draft until 00:00 UTC of the day before
+// it is played: `--redo` makes the next attempt. In the manual flow (`promote`) an approved
+// candidate replaces a draft; a verdict on the draft itself (design app, "Check upcoming") keeps
+// it (Approve) or makes the next attempt (Reject).
 // fill: every open day (no file in demo/GameOfDay yet) from today to today + horizon gets per-slot candidates of the size the schedule gives that
 //   day (src/core/gotd-schedule.js, a function of the date alone). A candidate comes from generateTargeted(size, 3 or harder, seed) and has to pass
 //   the gates of src/core/gotd-gen.js (grade with margin, unique, distinct up to rotation / reflection / reversed numbering, from published puzzles,
@@ -28,7 +37,8 @@
 // merge: the review runs on several devices, each with its own verdicts.json. A file is read alone (`key` in a verdict is its puzzle) and merged into the queue's verdicts.json
 //   the way the panel's Import… does; verdicts both sides have with a different decision or rating are listed with the one that was kept.
 // harvest: the fits (fit-trap.mjs --write, gotd-fit.mjs) read only tools/ratings.json, never verdicts. harvest appends every rated verdict (from <queue>/verdicts.json and --from files)
-//   whose puzzle is not in the ratings file yet as { key, human, lo, hi, unsure? } rows; the next commit of ratings.json refits (tools/pre-commit-refresh.sh labels). A puzzle that is
+//   whose puzzle is not in the ratings file yet as rows { key, human, lo, hi, unsure?, playS? ... };
+//   the next commit of ratings.json refits (tools/pre-commit-refresh.sh labels). A puzzle that is
 //   already rated (another rating: listed, kept) or equivalent to a rated one (listed, not added) is never added twice, so a rerun adds nothing. A verdict without `key` (older panel)
 //   takes its puzzle from the files by id (published days, queue, rejected); `keys` writes those keys into <queue>/verdicts.json once, while the files exist (a verdict whose puzzle
 //   has no file anywhere stays as it is, listed). --solved-only leaves out a rating given after giving up. It refuses a ratings file that is not in canonical
@@ -37,7 +47,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parse } from '../src/core/format.js';
+import { parse, commentTimes } from '../src/core/format.js';
+import { addRepeats } from '../src/core/rating-stats.js';
 import { validate } from '../src/core/model.js';
 import {
   parseRatingsJson,
@@ -58,12 +69,15 @@ import {
   publishedText,
   carriedOrigin,
   vetCandidate,
+  makeCandidate,
+  autoAttempt,
 } from '../src/core/gotd-gen.js';
 import { dayOfDate, dateOfDay, sizeForDay, SIZE_BAG } from '../src/core/gotd-schedule.js';
 import {
   emptyIndex,
   parseIndex,
   formatIndex,
+  planAuto,
   planFill,
   planPromote,
   queueStatus,
@@ -79,6 +93,7 @@ import {
   harvestRatings,
   applyVerdicts,
   reviewStats,
+  isOpenDraft,
 } from '../src/core/gotd-verdict.js';
 
 const args = process.argv.slice(2),
@@ -175,6 +190,14 @@ function ratedKeys() {
   );
 }
 const publishedDates = published => new Set(published.map(r => dateOf(r.file)).filter(Boolean));
+
+// the days manual work leaves alone: every day with a file, except the drafts still open
+const closedDates = (published, verdicts, today) =>
+  publishedDates(
+    published.filter(
+      r => r.error || !dateOf(r.file) || !isOpenDraft(r.text, dateOf(r.file), today, verdicts),
+    ),
+  );
 
 // ---- check ----
 function check() {
@@ -339,13 +362,14 @@ function fill() {
     distinctFrom ??= distinctOf(published);
     return distinctFrom(ix, skip);
   };
-  const regraded = restamp(readState().index, stamp, distinctFor, minGrade),
+  const state = readState(),
+    regraded = restamp(state.index, stamp, distinctFor, minGrade),
     index = regraded.index;
   const plan = planFill({
     today,
     horizon,
     perSlot,
-    published: publishedDates(published),
+    published: closedDates(published, state.verdicts, today),
     index,
     stamp,
   });
@@ -420,6 +444,66 @@ function fill() {
   return 0;
 }
 
+// ---- auto ----
+// The first attempt from `from` on that passes the gates, as the text of the day file.
+function makeDay(date, from, distinct, stamp) {
+  const day = dayOfDate(date),
+    size = sizeForDay(day);
+  for (let attempt = from; attempt < from + GOTD_CFG.maxAttemptsPerSlot; attempt++) {
+    const r = makeCandidate({ stamp, day, date, size, attempt, distinct });
+    if (!r.ok) continue;
+    const origin = [...r.origin, `auto attempt ${attempt}`];
+    distinct.add({ symKey: r.symKey, pathKey: r.entry.pathKey, where: date });
+    return { ...r, attempt, text: publishedText(r.puzzle, r.entry, null, origin) };
+  }
+  return null;
+}
+// Makes and writes the planned days -> { made, failed }
+function writeDays(plan, distinct, dry) {
+  const stamp = genStamp(),
+    made = [],
+    failed = [];
+  for (const { date, from } of plan) {
+    const r = makeDay(date, from, distinct, stamp);
+    if (!r) {
+      failed.push(date);
+      note('error', `${date}: no candidate passed the gates`);
+      continue;
+    }
+    made.push(date);
+    const { size, trap } = r.entry;
+    console.log(`auto: ${date} ${size}x${size} attempt ${r.attempt}, grade ${trap.grade}`);
+    if (!dry) {
+      fs.mkdirSync(dir.puzzles, { recursive: true });
+      fs.writeFileSync(path.join(dir.puzzles, `${date}.txt`), r.text);
+    }
+  }
+  return { made, failed };
+}
+function auto() {
+  const today = dayArg('today', todayUtc()),
+    days = int('days', 14, 1),
+    redo = (opt('redo') || '')
+      .split(',')
+      .map(d => d.trim())
+      .filter(Boolean);
+  const published = txtFiles(dir.puzzles).map(loadPuzzle),
+    files = new Map(published.filter(r => dateOf(r.file)).map(r => [dateOf(r.file), r.text]));
+  let plan;
+  try {
+    plan = planAuto({ today, days, files, redo });
+  } catch (e) {
+    return die(e.message);
+  }
+  const distinct = plan.length ? distinctOf(published)(readIndex()) : null;
+  const { made, failed } = writeDays(plan, distinct, flag('dry-run'));
+  const list = made.length ? `: ${made.join(', ')}` : '';
+  const done = `${made.length} day(s) made${list}; ${failed.length} failed`;
+  console.log(done);
+  if (opt('summary')) fs.appendFileSync(opt('summary'), `### gotd-gen auto\n\n${done}.\n\n`);
+  return failed.length ? 1 : 0;
+}
+
 // ---- promote ----
 function promote() {
   const today = dayArg('today', todayUtc()),
@@ -436,7 +520,8 @@ function promote() {
   for (const c of changed) console.log(`verdict: ${c.id} ${c.from} -> ${c.to}`);
   const published = txtFiles(dir.puzzles).map(loadPuzzle);
   for (const r of published) if (r.error) note('warning', `skipped: ${r.error}`, r.file);
-  const dates = publishedDates(published),
+  const dates = closedDates(published, verdicts, today),
+    drafts = published.filter(r => !r.error && dateOf(r.file) && !dates.has(dateOf(r.file))),
     byId = new Map(applied.candidates.map(c => [c.id, c]));
   const out = { published: [], rejected: [], failed: [], missing: [] };
   let candidates = applied.candidates;
@@ -513,7 +598,23 @@ function promote() {
     dates.add(t.date); // the day is closed now (a dry run only pretends)
     candidates = candidates.filter(x => x.id !== c.id);
   }
-  out.missing = plan().filter(p => !p.id);
+  // a rejected draft that no approved candidate took over gets the next attempt
+  const rejected = new Set(verdicts.filter(v => v.verdict === 'reject').map(v => v.id)),
+    redo = drafts
+      .filter(
+        r =>
+          rejected.has(puzzleId(r.symKey)) && !out.published.some(p => p.date === dateOf(r.file)),
+      )
+      .map(r => ({ date: dateOf(r.file), from: autoAttempt(r.text) + 1 }));
+  if (redo.length) out.failed.push(...writeDays(redo, distinctOf(published)(applied), dry).failed);
+  const isDraftDay = new Set(drafts.map(r => dateOf(r.file)));
+  for (const r of published) {
+    const date = !r.error && dateOf(r.file);
+    if (!date || isDraftDay.has(date) || autoAttempt(r.text) === null) continue;
+    if (dayOfDate(date) >= today && rejected.has(puzzleId(r.symKey)))
+      note('warning', `${date}: rejected after its due time, it stays`);
+  }
+  out.missing = plan().filter(p => !p.id && !isDraftDay.has(p.date));
   for (const m of out.missing)
     console.log(`open: ${m.date} ${m.size}x${m.size}: no approved candidate`);
   // a published or past day needs no counter any more
@@ -654,6 +755,28 @@ function keysById() {
   }
   return found;
 }
+// The rows that are there, with what else is known about them: how the verdict's play went, the
+// solve time of the day file, and the repeats of the design app's self-check (--repeats).
+function enrich(ratings, h) {
+  const fill = new Map(h.fill.map(f => [f.key, f]));
+  const times = new Map();
+  for (const r of txtFiles(dir.puzzles).map(loadPuzzle)) {
+    const playS = !r.error && commentTimes(r.text).playS;
+    if (playS) times.set(r.symKey, playS);
+  }
+  let timed = 0;
+  const rows = ratings.map(r => {
+    if (r.playS) return r;
+    const playS = fill.get(r.key)?.playS ?? times.get(symmetryKey(r.key));
+    if (playS) timed++;
+    return playS ? { ...r, ...fill.get(r.key), playS } : r;
+  });
+  const file = opt('repeats');
+  if (!file) return { rows, added: 0, timed };
+  const repeats = parseRatingsJson(fs.readFileSync(path.resolve(file), 'utf8'));
+  if (repeats.problems.length) die(`${file}: ${repeats.problems[0]}`);
+  return { ...addRepeats(rows, repeats.ratings), timed };
+}
 function harvest() {
   let verdicts = readVerdicts();
   for (const { verdicts: more } of readFrom()) verdicts = mergeVerdicts(verdicts, more);
@@ -667,6 +790,7 @@ function harvest() {
       `${rel(dir.ratings)} is not in canonical form: node tools/check-ratings.mjs --fix first (appending rewrites the file)`,
     );
   const h = harvestRatings(verdicts, ratings, { solvedOnly: flag('solved-only') });
+  const { rows, added: repeats, timed } = enrich(ratings, h);
   for (const r of h.add)
     console.log(
       `add: ${r.id} ${r.key.split('\n')[0]} human ${r.human}${r.lo === r.hi ? '' : ` (${r.lo}-${r.hi})`}${r.unsure ? ' unsure' : ''}`,
@@ -689,9 +813,12 @@ function harvest() {
   console.log(
     `${flag('dry-run') ? 'would add' : 'added'} ${h.add.length} rating(s) to ${rel(dir.ratings)}; ${h.same.length} already there, ${h.differs.length} differ, ${h.equivalent.length} equivalent to a rated puzzle, ${h.skipped.length} given up (skipped), ${h.unresolved.length} without a puzzle, ${h.unrated} unrated verdict(s) have nothing to add`,
   );
-  if (h.add.length && !flag('dry-run')) {
+  const verb = flag('dry-run') ? 'would add' : 'added';
+  console.log(`${verb} solve times to ${timed} row(s) and ${repeats} repeat rating(s)`);
+  const next = toRatingsJson([...rows, ...h.add]);
+  if (next !== text && !flag('dry-run')) {
     fs.mkdirSync(path.dirname(dir.ratings), { recursive: true });
-    fs.writeFileSync(dir.ratings, toRatingsJson([...ratings, ...h.add]));
+    fs.writeFileSync(dir.ratings, next);
     console.log(
       'next: commit ratings.json (the pre-commit hook refits) or run node tools/fit-trap.mjs --all --write and node tools/gotd-fit.mjs',
     );
@@ -726,7 +853,7 @@ function keys() {
   return 0;
 }
 
-const commands = { fill, promote, check, status, schedule, merge, harvest, keys };
+const commands = { fill, auto, promote, check, status, schedule, merge, harvest, keys };
 if (!commands[cmd])
   die(
     `usage: gotd-gen.mjs ${Object.keys(commands).join(' | ')} [options] (see the top of this file)`,

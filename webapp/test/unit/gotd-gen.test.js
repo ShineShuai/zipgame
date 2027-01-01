@@ -44,6 +44,7 @@ import {
   candidateFile,
   carriedOrigin,
   publishedText,
+  draftCandidate,
 } from '../../src/core/gotd-gen.js';
 import {
   emptyIndex,
@@ -56,6 +57,7 @@ import {
   usable,
   queueStatus,
   planPromote,
+  planAuto,
   planReview,
   reviewSpan,
   scanPublished,
@@ -74,6 +76,7 @@ import {
   mergeVerdicts,
   verdictConflicts,
   harvestRatings,
+  isOpenDraft,
   applyVerdicts,
   reviewStats,
 } from '../../src/core/gotd-verdict.js';
@@ -2167,3 +2170,37 @@ test(
     );
   },
 );
+
+const boardText = 'size 5\ncheckpoints 0,0=1 4,4=2\nwalls';
+test('gotd auto: makes the missing days; only a draft that is not due can be redone', FAST, () => {
+  const today = dayOfDate('20261231');
+  const entry = { id: 'abc', stamp: 'a6-1', slot: '20270102', trap: { grade: 3, pred: 2.5 } };
+  const draft = (attempt, id = entry.id) =>
+    publishedText(parse(boardText), { ...entry, id }, null, [`auto attempt ${attempt}`]);
+  const files = new Map([
+    ['20270101', draft(0)], // tomorrow: due
+    ['20270102', draft(4)],
+    ['20261231', serialize(parse(boardText))], // made by hand
+  ]);
+  assert.deepStrictEqual(planAuto({ today, days: 4, files, redo: ['20270102'] }), [
+    { date: '20270102', from: 5 },
+    { date: '20270103', from: 0 },
+  ]);
+  for (const day of ['20261231', '20270101', '20270103'])
+    assert.throws(() => planAuto({ today, days: 4, files, redo: [day] }), /not a draft/);
+
+  const c = draftCandidate(files.get('20270102'), '20270102');
+  assert.deepStrictEqual([c.id, c.stamp, c.trap, c.size], ['abc', 'a6-1', entry.trap, 5]);
+  const own = puzzleId(symmetryKey(parse(boardText)));
+  const text = draft(0, own);
+  const approve = [{ id: own, verdict: 'approve' }];
+  assert.ok(isOpenDraft(text, '20270102', today, []));
+  assert.ok(!isOpenDraft(text, '20270102', today, approve), 'approved drafts stay');
+});
+
+test('gotd harvest: a row that is already there learns how it was played', FAST, () => {
+  const key = ratingKey(K1);
+  const v = verdict(real(key), 3, { key, solved: false, playS: 80, takebacks: 2 });
+  const h = harvestRatings([v], [{ key, human: 3, lo: 3, hi: 3 }]);
+  assert.deepStrictEqual(h.fill, [{ key, playS: 80, takebacks: 2, gaveUp: true, at: v.at }]);
+});

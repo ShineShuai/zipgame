@@ -7,11 +7,20 @@
 // scanPublished: a published day is never offered again; no horizon limits the review); the reviewer's verdicts are kept in this browser (zip_gotd_verdicts). A verdict carries the puzzle's text (`key`) and its rating, so
 // `node tools/gotd-gen.mjs harvest` can turn the rated ones into rows of tools/ratings.json, the labels every grading fit reads; verdicts from several devices merge
 // by Import… here or `node tools/gotd-gen.mjs merge --from FILE,FILE`. "Export verdicts.json" downloads the repository's verdicts merged with the
-// local ones: put it at demo/GameOfDay-queue/verdicts.json, commit it, run `node tools/gotd-gen.mjs promote`. (A later step will write them back by itself.)
+// local ones: put it at demo/GameOfDay-queue/verdicts.json (git ignores the folder) and run
+// `node tools/gotd-gen.mjs promote`.
+//
+// Two more sources go through the same blind play.
+//   "Check upcoming": the drafts `gotd-gen.mjs auto` wrote (day files not due yet); their verdicts
+//     are exported as above.
+//   "Self-check": puzzles of tools/ratings.json rated before, turned or mirrored, rated again
+//     without seeing the first rating (core/rating-stats.js). The repeats stay in this browser
+//     (zip_self_check); "Export selfcheck.json" downloads them for
+//     `gotd-gen.mjs harvest --repeats selfcheck.json`.
 //
 // main.js gives the panel what it cannot do alone (host): show(text) puts a puzzle on the board, play() starts Play mode, state() = { elapsed, length, total }, stopPlay().
 // main.js tells the panel what happens on the board: onEnter() when Play starts, onPlay({ length, finished }) after every change of the path.
-import { genStamp } from '../../core/gotd-gen.js';
+import { genStamp, draftCandidate } from '../../core/gotd-gen.js';
 import { parseIndex, planReview, scanPublished, usable } from '../../core/gotd-queue.js';
 import {
   APPROVE_MIN,
@@ -26,13 +35,27 @@ import {
   toggleUnsure,
   createTakebacks,
   decide,
+  isOpenDraft,
 } from '../../core/gotd-verdict.js';
-import { ratingFromSelection, describeRating, ratingKey } from '../../core/ratings-io.js';
+import {
+  ratingFromSelection,
+  describeRating,
+  ratingKey,
+  toRatingsJson,
+  parseRatingsJson,
+} from '../../core/ratings-io.js';
+import { consistency, pickRecheck, turnedText, addRepeats } from '../../core/rating-stats.js';
+import { dateOfDay } from '../../core/gotd-schedule.js';
+import { TRAP_MODEL } from '../../core/trap.js';
 import { pickStorage } from '../../platform/storage.js';
 
 export const VERDICTS_KEY = 'zip_gotd_verdicts';
 export const QUEUE_URL = '../demo/GameOfDay-queue/';
 export const PUZZLES_URL = '../demo/GameOfDay/';
+export const RATINGS_URL = 'tools/ratings.json';
+export const SELF_CHECK_KEY = 'zip_self_check';
+// how far ahead "Check upcoming" looks for drafts
+const DRAFT_DAYS = 30;
 const utcDay = d => Math.floor(d.getTime() / 86400000);
 
 function downloadText(text, name) {
@@ -45,6 +68,21 @@ function downloadText(text, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 const isoNow = d => d.toISOString().slice(0, 19) + 'Z';
+const signed = x => (x < 0 ? '' : '+') + x.toFixed(2);
+
+export function checkSummary(c, modelMiss = TRAP_MODEL.fit.looMae) {
+  if (!c.n) return 'no puzzle rated twice yet';
+  const parts = [
+    `${c.n} rated twice`,
+    `your ratings differ by ${c.diff.toFixed(2)} grades on average (bias ${signed(c.bias)})`,
+    `same Hard / not Hard ${c.sameHard}/${c.n}`,
+    `the model misses you by ${modelMiss}`,
+  ];
+  if (c.timeRatio) parts.push(`second solve took ×${c.timeRatio.toFixed(2)} as long`);
+  if (c.timeDiff != null)
+    parts.push(`ratings implied by your two times differ by ${c.timeDiff.toFixed(2)}`);
+  return parts.join(' · ');
+}
 
 export function mountGotdReview(
   root,
@@ -55,6 +93,7 @@ export function mountGotdReview(
     storage = pickStorage,
     base = QUEUE_URL,
     puzzles = PUZZLES_URL,
+    ratingsUrl = RATINGS_URL,
     download = downloadText,
   } = {},
 ) {
@@ -68,14 +107,24 @@ export function mountGotdReview(
     solved = false,
     playS = 0,
     sel = null,
-    loaded = false;
+    loaded = false,
+    mode = 'queue', // 'queue' | 'drafts' | 'check'
+    drafts = [],
+    rows = [], // tools/ratings.json
+    repeats = [], // the self-check's ratings kept in this browser
+    recheck = [];
   const skipped = new Set(),
     takebacks = createTakebacks();
   root.innerHTML = `
     <div class="gr-line" data-el="counts">Not loaded.</div>
     <div class="gr-row">
       <button type="button" class="diff-log-btn" data-act="load" title="Read demo/GameOfDay-queue/index.json and verdicts.json from the site this page is served from">Load queue</button>
-      <button type="button" class="diff-log-btn" data-act="next" title="Put the next candidate (for the earliest open day) on the board and start Play mode; its grade is not shown">Review next ▶</button>
+      <button type="button" class="diff-log-btn" data-act="drafts"
+        title="Check the days the automation wrote that are not due yet">Check upcoming</button>
+      <button type="button" class="diff-log-btn" data-act="recheck"
+        title="Rate old puzzles again, to measure how steady your ratings are">Self-check</button>
+      <button type="button" class="diff-log-btn" data-act="next"
+        title="Play the next puzzle; its grade is not shown">Next ▶</button>
     </div>
     <div class="gr-now" data-el="now"></div>
     <div class="gr-row" data-el="playBtns" style="display:none">
@@ -90,11 +139,15 @@ export function mountGotdReview(
       <div class="gr-row">
         <button type="button" class="diff-log-btn" data-act="approve" title="Approve this candidate for the earliest open day of its size, whatever the rating">Approve ▶</button>
         <button type="button" class="diff-log-btn" data-act="reject" title="Reject this candidate (it moves to rejected/ at the next promote), whatever the rating">Reject ▶</button>
+        <button type="button" class="diff-log-btn" data-act="save"
+          title="Store this second rating">Save rating ▶</button>
         <button type="button" class="diff-log-btn" data-act="skip" title="No verdict: leave this candidate for later (it is offered again after a reload)">Skip ▶</button></div>
     </div>
     <div class="gr-row">
       <button type="button" class="diff-log-btn" data-act="export" title="Download the repository's verdicts merged with yours as verdicts.json (put it at demo/GameOfDay-queue/verdicts.json)">Export verdicts.json</button>
       <button type="button" class="diff-log-btn" data-act="import" title="Merge a verdicts.json (e.g. from another browser) into the verdicts kept here">Import…</button>
+      <button type="button" class="diff-log-btn" data-act="exportcheck"
+        title="Download the second ratings as selfcheck.json">Export selfcheck.json</button>
       <input type="file" accept=".json,application/json" data-el="file" style="display:none">
     </div>
     <div class="diff-panel-time" data-el="msg"></div>`;
@@ -126,7 +179,13 @@ export function mountGotdReview(
           reserve: true,
         })
       : { queue: [], open: [], plan: [], span: 0 };
-  const queue = () => plan().queue.filter(c => !skipped.has(c.id));
+  const judged = () => new Set(merged().map(v => v.id));
+  const sources = {
+    queue: () => plan().queue,
+    drafts: () => drafts.filter(d => !judged().has(d.id)),
+    check: () => recheck,
+  };
+  const queue = () => sources[mode]().filter(c => !skipped.has(c.id));
   // pending candidates of another generator stamp (a refit or a code change makes a new one) are not offered: fill makes new ones
   const stale = () =>
     index
@@ -142,9 +201,22 @@ export function mountGotdReview(
       old = stale(),
       approved = merged().filter(v => v.verdict === 'approve').length;
     const rated = merged().filter(v => v.human !== undefined).length;
+    const counts = {
+      drafts: () => `${queue().length} upcoming draft(s) to check`,
+      check: () => {
+        const stats = consistency(addRepeats(rows, repeats).rows);
+        return `${queue().length} to rate again · ${checkSummary(stats)}`;
+      },
+    };
+    const checking = mode === 'check';
+    for (const name of ['approve', 'reject', 'export', 'import'])
+      act(name).style.display = checking ? 'none' : '';
+    for (const name of ['save', 'exportcheck']) act(name).style.display = checking ? '' : 'none';
+    act('save').disabled = !sel;
     el('counts').textContent = !loaded
       ? 'Not loaded.'
-      : `${q.length} to review (${fit} can fill an open day, ${q.length - fit} extra) · ${p.open.length} open day(s) of the next ${p.span} without an approved one · ${merged().length} verdicts (${approved} approved, ${rated} rated) · ${unsent()} not in the repository's verdicts.json yet${old ? ` · ${old} pending candidate(s) of an older generator stamp are not offered (run fill: it grades them again)` : ''}`;
+      : (counts[mode]?.() ??
+        `${q.length} to review (${fit} can fill an open day, ${q.length - fit} extra) · ${p.open.length} open day(s) of the next ${p.span} without an approved one · ${merged().length} verdicts (${approved} approved, ${rated} rated) · ${unsent()} not in the repository's verdicts.json yet${old ? ` · ${old} pending candidate(s) of an older generator stamp are not offered (run fill: it grades them again)` : ''}`);
     act('next').disabled = !loaded || phase === 'playing' || phase === 'rating';
     el('playBtns').style.display = phase === 'playing' ? '' : 'none';
     el('rate').style.display = phase === 'rating' ? '' : 'none';
@@ -166,7 +238,11 @@ export function mountGotdReview(
       });
     act('unsure').classList.toggle('sel', !!sel && !!sel.unsure);
     const took = `${solved ? 'You solved it' : 'You gave up'} in ${playS.toFixed(1)} s.`;
-    if (sel) {
+    if (checking) {
+      el('rateText').textContent = sel
+        ? `Rated ${describeRating(ratingFromSelection(sel))}${sel.unsure ? ' · unsure' : ''}.`
+        : `${took} Rate how hard it was; your earlier rating stays hidden.`;
+    } else if (sel) {
       const r = ratingFromSelection(sel);
       el('rateText').textContent =
         `Rated ${describeRating(r)}${sel.unsure ? ' · unsure' : ''}: suggests ${decide(r)} (Hard = ${APPROVE_MIN} or more). You decide.`;
@@ -201,15 +277,90 @@ export function mountGotdReview(
     return r.text();
   }
 
-  // Does the day have a file? One HEAD request: a day that has one is never offered again.
-  async function has(date) {
-    const r = await fetchFn(`${puzzles}${date}.txt`, { method: 'HEAD', cache: 'no-store' });
-    if (r.ok) return true;
+  // the day's file, or null without one
+  async function dayText(date) {
+    const r = await fetchFn(`${puzzles}${date}.txt`, { cache: 'no-store' });
+    if (r.ok) return r.text();
     if (r.status !== 404) throw new Error(`${puzzles}${date}.txt: HTTP ${r.status}`);
-    return false;
+    return null;
+  }
+  // Is the day taken? A day with a file is never offered again, except an open draft.
+  async function has(date) {
+    const text = await dayText(date);
+    return text !== null && !isOpenDraft(text, date, today(), merged());
+  }
+
+  function start(source) {
+    if (current) host.stopPlay();
+    mode = source;
+    loaded = true;
+    phase = 'idle';
+    current = null;
+    sel = null;
+    skipped.clear();
+    el('now').textContent = '';
+  }
+  async function loadDrafts() {
+    try {
+      await loadLocal();
+      const dates = Array.from({ length: DRAFT_DAYS }, (_, i) => dateOfDay(today() + i));
+      const texts = await Promise.all(dates.map(dayText));
+      drafts = texts.flatMap((text, i) => {
+        const open = text && isOpenDraft(text, dates[i], today(), merged());
+        return (open && draftCandidate(text, dates[i])) || [];
+      });
+      start('drafts');
+      say(drafts.length ? '' : 'No draft of the automation is open.');
+    } catch (e) {
+      say(`Cannot read the days: ${e.message}`);
+    }
+    paint();
+  }
+  async function loadRecheck() {
+    try {
+      const r = await fetchFn(ratingsUrl, { cache: 'no-store' });
+      if (!r.ok) throw new Error(`${ratingsUrl}: HTTP ${r.status}`);
+      rows = parseRatingsJson(await r.text()).ratings;
+      const s = await storage(),
+        kept = await s.get(SELF_CHECK_KEY);
+      repeats = kept ? parseRatingsJson(kept.value).ratings : [];
+      recheck = pickRecheck(rows, {
+        done: new Set(repeats.map(x => x.key)),
+        now: now().getTime(),
+      }).map(row => ({ id: row.key, key: row.key, text: turnedText(row.key) }));
+      start('check');
+      say('');
+    } catch (e) {
+      say(`Cannot load the ratings: ${e.message}. Serve the repository root.`);
+    }
+    paint();
+  }
+  async function saveRepeat() {
+    if (mode !== 'check' || !current || phase !== 'rating' || !sel) return;
+    repeats.push({
+      key: current.key,
+      ...ratingFromSelection(sel),
+      unsure: sel.unsure,
+      playS: Math.round(playS * 10) / 10,
+      takebacks: takebacks.total,
+      gaveUp: !solved,
+      at: isoNow(now()),
+    });
+    try {
+      await (await storage()).set(SELF_CHECK_KEY, toRatingsJson(repeats));
+    } catch {
+      /* best effort, like every store here */
+    }
+    recheck = recheck.filter(c => c !== current);
+    sel = null;
+    phase = 'idle';
+    current = null;
+    await next('Saved.');
   }
 
   async function load() {
+    start('queue');
+    loaded = false;
     say('Loading…');
     try {
       const it = await getText('index.json'),
@@ -250,17 +401,19 @@ export function mountGotdReview(
       phase = 'idle';
       current = null;
       el('now').textContent = '';
+      const done = { drafts: 'Every draft has a verdict.', check: 'Self-check done: export it.' };
       tell(
         !loaded
-          ? 'Load the queue first.'
-          : `Nothing left to review.${stale() ? ` ${stale()} pending candidate(s) of an older generator stamp are not offered.` : ''} Run node tools/gotd-gen.mjs fill: it grades them again and makes more.`,
+          ? 'Load something first.'
+          : (done[mode] ??
+              `Nothing left to review.${stale() ? ` ${stale()} pending candidate(s) of an older generator stamp are not offered.` : ''} Run node tools/gotd-gen.mjs fill: it grades them again and makes more.`),
       );
       paint();
       return;
     }
     tell('');
     try {
-      const text = await getText(c.file);
+      const text = c.text ?? (await getText(c.file));
       host.show(text);
       current = c;
       currentKey = ratingKey(text);
@@ -270,8 +423,12 @@ export function mountGotdReview(
       phase = 'playing';
       takebacks.reset();
       host.play();
+      const forDay = c.date || '(extra: no open day needs it)',
+        left = `(${queue().length} to review)`;
       el('now').textContent =
-        `Reviewing for day ${c.date || '(extra: no open day needs it)'} · ${c.size}×${c.size} (${queue().length} to review). Solve it, then decide.`;
+        mode === 'check'
+          ? 'Solve it, then rate it.'
+          : `Reviewing for day ${forDay} · ${c.size}×${c.size} ${left}. Solve it, then decide.`;
     } catch (e) {
       tell(`Cannot load ${c.file}: ${e.message}`);
       phase = 'idle';
@@ -290,7 +447,7 @@ export function mountGotdReview(
 
   // The reviewer's decision: the rating (if any) is recorded with it, but only the button decides.
   async function decideNow(verdict) {
-    if (!current || phase !== 'rating') return;
+    if (mode === 'check' || !current || phase !== 'rating') return;
     const v = makeVerdict({
       candidate: current,
       sel,
@@ -303,7 +460,8 @@ export function mountGotdReview(
     });
     local = mergeVerdicts(local, [v]);
     await saveLocal();
-    const day = v.verdict === 'approve' ? plan().plan.find(p => p.id === v.id)?.date : null;
+    const planned = () => plan().plan.find(p => p.id === v.id)?.date;
+    const day = v.verdict === 'approve' ? (current.text ? current.date : planned()) : null;
     sel = null;
     phase = 'idle';
     current = null;
@@ -340,6 +498,23 @@ export function mountGotdReview(
       case 'load':
         await load();
         break;
+      case 'drafts':
+        await loadDrafts();
+        break;
+      case 'recheck':
+        await loadRecheck();
+        break;
+      case 'save':
+        await saveRepeat();
+        break;
+      case 'exportcheck':
+        if (!repeats.length) {
+          say('No second rating yet.');
+          break;
+        }
+        download(toRatingsJson(repeats), 'selfcheck.json');
+        say('Then run: node tools/gotd-gen.mjs harvest --repeats selfcheck.json');
+        break;
       case 'next':
         await next();
         break;
@@ -375,7 +550,7 @@ export function mountGotdReview(
         }
         download(formatVerdicts(all), 'verdicts.json');
         say(
-          `Exported ${all.length} verdicts. Put the file at demo/GameOfDay-queue/verdicts.json, commit it, then run: node tools/gotd-gen.mjs promote`,
+          `Exported ${all.length} verdicts. Put the file at demo/GameOfDay-queue/verdicts.json, then run: node tools/gotd-gen.mjs promote`,
         );
         break;
       }

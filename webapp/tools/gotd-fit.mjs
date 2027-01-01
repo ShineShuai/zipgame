@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { NAMES, GROUP, needsSolver, isGrade, featuresOf } from './features.mjs';
 import { ratingWeight } from '../src/core/ratings-io.js';
+import { meanRating } from '../src/core/rating-stats.js';
 import { TRAP_MODEL } from '../src/core/trap.js';
 import { makeRng } from '../src/core/rng.js';
 import { spearman } from '../src/core/stats-merge.js';
@@ -47,7 +48,7 @@ if (args.includes('--check')) {
 }
 
 const R = JSON.parse(raw),
-  H = R.map(r => r.human),
+  H = R.map(meanRating),
   W = R.map(ratingWeight);
 const t0 = Date.now(),
   F = R.map(featuresOf);

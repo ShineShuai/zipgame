@@ -32,6 +32,14 @@ import {
   pairKeyOf,
 } from '../../src/core/pairs-io.js';
 import { pickStorage } from '../../src/platform/storage.js';
+import {
+  addRepeats,
+  consistency,
+  fitLabels,
+  meanRating,
+  pickRecheck,
+  turnedText,
+} from '../../src/core/rating-stats.js';
 import { cachedSamples } from './helpers.js';
 
 test('ratings-io: a rating is one grade, a range, or a range leaning to one end; describeRating/leanOf read it back', () => {
@@ -1158,4 +1166,51 @@ test('tools/parse-ratings.mjs: exact duplicates with different ratings stop it (
   assert.deepStrictEqual(r.status, 1, 'an unreadable comment on a NEW puzzle is an error');
   assert.ok(r.stderr.includes('not a rating comment'), r.stderr.slice(0, 300));
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+const boards = [1, 2, 3, 4].map(k => `size 5\ncheckpoints 0,0=1 ${k},${k}=2\nwalls`);
+
+test('ratings.json keeps how a puzzle was played and its repeats (saved format)', () => {
+  const again = [{ human: 3, lo: 3, hi: 3, playS: 40, at: '2026-12-01T00:00:00Z' }];
+  const rows = [
+    { key: ratingKey(boards[0]), human: 2, lo: 2, hi: 2, playS: 50.5, takebacks: 0, again },
+    { key: ratingKey(boards[1]), human: 1, lo: 1, hi: 1 },
+  ];
+  const text = toRatingsJson(rows);
+  assert.deepStrictEqual(parseRatingsJson(text).ratings, rows);
+  const { entries } = mergeRatings([], rows);
+  assert.strictEqual(toRatingsJson(entries), text, 'the design panel drops nothing');
+});
+
+test('rating stats: solve time moves a fit target only as far as the weight says', () => {
+  // ratings on an exact line of ln(seconds), except the last one
+  const rows = [1, 2, 3, 1].map((human, i) => ({ human, playS: Math.exp([1, 2, 3, 3][i]) }));
+  rows.push({ human: 4 });
+  assert.deepStrictEqual(fitLabels(rows), [1, 2, 3, 1, 4]);
+  const [, , , off, untimed] = fitLabels(rows, 1);
+  assert.ok(off > 1 && off < 3, 'the odd one moves towards what its time says');
+  assert.strictEqual(untimed, 4);
+  assert.strictEqual(meanRating({ human: 2, again: [{ human: 3 }] }), 2.5);
+});
+
+test('self-check: asks old, not yet repeated puzzles and compares the two ratings', () => {
+  const now = Date.parse('2026-12-31T00:00:00Z');
+  const rows = boards.map((key, i) => ({ key, human: i, playS: 10 * (i + 1) }));
+  rows[0].at = '2026-12-30T00:00:00Z'; // too fresh
+  rows[1].again = [{ human: 3, playS: 10 }]; // done
+  const picked = pickRecheck(rows, { now });
+  assert.deepStrictEqual(
+    picked.map(r => r.human),
+    [2, 3],
+  );
+  assert.notStrictEqual(turnedText(boards[0]), turnedText(boards[1]));
+  assert.strictEqual(ratingKey(turnedText(boards[0])) === boards[0], false, 'shown turned');
+
+  const c = consistency(rows);
+  assert.deepStrictEqual([c.n, c.diff, c.bias, c.sameHard, c.timeRatio], [1, 2, 2, 0, 0.5]);
+
+  const repeat = { key: boards[2], human: 2, at: '2026-12-31T00:00:00Z' };
+  const once = addRepeats(rows, [repeat]);
+  assert.strictEqual(once.added, 1);
+  assert.strictEqual(addRepeats(once.rows, [repeat]).added, 0, 'harvest can run again');
 });

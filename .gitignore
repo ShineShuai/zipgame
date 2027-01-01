@@ -3,3 +3,5 @@ bench-output.txt
 _site/
 .wrangler/
 node_modules/
+# the review queue and verdicts of the Game of Day stay local
+demo/GameOfDay-queue/

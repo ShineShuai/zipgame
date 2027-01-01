@@ -5,6 +5,8 @@
 //   human  the number a model is fitted to: the midpoint of [lo, hi], moved 0.25 toward the end you said it was "close to"
 //   lo/hi  the range you actually stated ("2 or 3" -> 2, 3; "at least 4" -> 4, 5; an exact rating -> lo = hi)
 //   unsure optional, only written when true: "I am not sure about this rating". A fit counts such a rating at UNSURE_WEIGHT.
+//   playS, takebacks, gaveUp, at   optional: how the puzzle was played when it was rated
+//   again  optional: later ratings of the same puzzle by the same person (core/rating-stats.js)
 // Also here: the comment grammar of difficulty_rate.txt (parseRatingComment) and duplicate detection (findDuplicateGroups).
 // Pure functions only (no DOM, no storage) so the format is testable and the browser and Node read it the same way.
 import { parse, serialize } from './format.js';
@@ -75,16 +77,26 @@ export function describeRating(r) {
   return lean ? `${base}, close to ${lean > 0 ? hi : lo}` : base;
 }
 
+// The stored fields of a rating, in file order; anything else (metrics) is left out.
+const ratingFields = e => ({
+  human: round2(e.human),
+  lo: e.lo ?? e.human,
+  hi: e.hi ?? e.human,
+  ...(e.unsure ? { unsure: true } : {}),
+  ...(e.playS > 0 ? { playS: e.playS } : {}),
+  ...(Number.isInteger(e.takebacks) ? { takebacks: e.takebacks } : {}),
+  ...(e.gaveUp ? { gaveUp: true } : {}),
+  ...(e.at ? { at: e.at } : {}),
+});
+const rowFields = e => ({
+  ...ratingFields(e),
+  ...(e.again?.length ? { again: e.again.map(ratingFields) } : {}),
+});
+
 // Log entries ({ key, human, lo?, hi?, metrics? }) -> the file text. Metrics are deliberately NOT exported: they are
 // recomputed from the puzzle, so the file stays small, diff-friendly and valid after the grading code changes.
 export function toRatingsJson(entries) {
-  const out = entries.map(e => ({
-    key: e.key,
-    human: round2(e.human),
-    lo: e.lo ?? e.human,
-    hi: e.hi ?? e.human,
-    ...(e.unsure ? { unsure: true } : {}),
-  }));
+  const out = entries.map(e => ({ key: e.key, ...rowFields(e) }));
   return JSON.stringify(out, null, 1) + '\n';
 }
 
@@ -122,7 +134,14 @@ export function parseRatingsJson(text) {
       return problems.push(`${at}: "human" ${human} is outside [${lo}, ${hi}]`);
     if (row.unsure != null && typeof row.unsure !== 'boolean')
       return problems.push(`${at}: "unsure" must be true or false`);
-    const r = { key, human: round2(human), lo, hi, ...(row.unsure ? { unsure: true } : {}) };
+    if (row.playS != null && !(row.playS > 0))
+      return problems.push(`${at}: "playS" must be a number above 0`);
+    if (
+      row.again != null &&
+      !(Array.isArray(row.again) && row.again.every(a => isGrade(a?.human)))
+    )
+      return problems.push(`${at}: "again" must be a list of ratings`);
+    const r = { key, ...rowFields({ ...row, human, lo, hi }) };
     if (seen.has(key)) {
       ratings[seen.get(key)] = r;
       problems.push(`${at}: same puzzle as #${seen.get(key) + 1}, the later one wins`);
@@ -148,14 +167,7 @@ export function mergeRatings(entries, ratings) {
     const at = idx.get(r.key);
     if (at == null) {
       idx.set(r.key, out.length);
-      out.push({
-        key: r.key,
-        human: r.human,
-        lo: r.lo,
-        hi: r.hi,
-        ...(r.unsure ? { unsure: true } : {}),
-        metrics: null,
-      });
+      out.push({ key: r.key, ...rowFields(r), metrics: null });
       added++;
       continue;
     }
@@ -168,14 +180,7 @@ export function mergeRatings(entries, ratings) {
       !!old.unsure !== !!r.unsure
     )
       changed++;
-    out[at] = {
-      key: r.key,
-      human: r.human,
-      lo: r.lo,
-      hi: r.hi,
-      ...(r.unsure ? { unsure: true } : {}),
-      metrics: null,
-    };
+    out[at] = { key: r.key, ...rowFields(r), metrics: null };
   }
   return { entries: out, added, updated, changed };
 }

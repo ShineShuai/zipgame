@@ -2,7 +2,11 @@
 //   node tools/fit-trap.mjs [tools/ratings.json] [--features trapMax,trapTop3,altFrac,lTr] [--lambda 10] [--cuts anchors|fit|round]
 //                           [--anchor-weight 3] [--ladder-work-cap N] [--path-cap 50000000] [--cap 1000000] [--write]
 //                           [--points a,b,c,d] [--json FILE] [--target FILE] [--name TRAP_MODEL]
-//                           [--all] [--check] [--cache FILE]
+//                           [--all] [--check] [--cache FILE] [--time-weight 0..1]
+// --time-weight W: the fit targets each rating moved W of the way towards what its solve time
+// says (core/rating-stats.js fitLabels; rows without a time keep their rating). A block records W
+// when above 0 and --all keeps it; default: what the block records, else 0. Errors are always
+// measured against the ratings.
 // Grade = the ridge score cut at TRAP_MODEL.cuts. --cuts anchors (default) fits only the 0|1 and 3|4 boundaries and spaces
 // the others evenly (2 parameters, least overfit); fit = all five free (more anchor hits, but the 4|5 cut is overfit);
 // round = the old round(score). The cuts are fitted on the training part of every leave-one-out fold too, so the printed
@@ -41,6 +45,7 @@ import {
 import { gradesFor } from '../src/core/grades.js';
 import { ratingWeight, UNSURE_WEIGHT } from '../src/core/ratings-io.js';
 import { evalCap, OFFLINE_PATH_CAP } from './lib.mjs';
+import { fitLabels, meanRating, solveSeconds } from '../src/core/rating-stats.js';
 
 const args = process.argv.slice(2);
 const WRITE = args.includes('--write');
@@ -86,6 +91,12 @@ if (ALL && ['features', 'name', 'lambda', 'cuts', 'json'].some(k => args.include
   );
   process.exit(1);
 }
+const TIME_W = opt('time-weight') === undefined ? null : Number(opt('time-weight'));
+if (TIME_W !== null && !(TIME_W >= 0 && TIME_W <= 1)) {
+  console.error('--time-weight must be a number 0..1');
+  process.exit(1);
+}
+const recordedW = name => TIME_W ?? { TRAP_MODEL, TRAP_FREE_MODEL }[name]?.fit.timeWeight ?? 0;
 if (CHECK && (WRITE || opt('points'))) {
   console.error('--check writes nothing: no --write or --points');
   process.exit(1);
@@ -96,8 +107,9 @@ const MODELS = ALL
       features,
       lambda: fit.lambda,
       cutsMode: fit.cuts,
+      timeWeight: recordedW(name),
     }))
-  : [{ name: NAME, features, lambda, cutsMode: CUTS_MODE }];
+  : [{ name: NAME, features, lambda, cutsMode: CUTS_MODE, timeWeight: recordedW(NAME) }];
 const WORKCAP = +opt('ladder-work-cap', TRAP_CFG.ladderWorkCap);
 if ((WRITE || CHECK) && WORKCAP !== TRAP_CFG.ladderWorkCap) {
   console.error(
@@ -143,8 +155,9 @@ const rows = rated
       return null;
     }
     return {
+      entry: e,
       key: e.key,
-      human: e.human,
+      human: meanRating(e),
       n: p.n,
       w: ratingWeight(e),
       t,
@@ -301,7 +314,7 @@ if (skipped.length)
   console.log(
     `skipped ${skipped.length} of ${rated.length} ratings (0-based index in the file): ${skipped.join('; ')}`,
   );
-function fit({ name, features, lambda, cutsMode }) {
+function fit({ name, features, lambda, cutsMode, timeWeight }) {
   const stats = Object.fromEntries(
     features.map(k => {
       const c = rows.map(r => r.t[k]);
@@ -311,10 +324,15 @@ function fit({ name, features, lambda, cutsMode }) {
   const design = r => [1, ...features.map(k => (r.t[k] - stats[k].mean) / stats[k].sd)];
 
   const X = rows.map(design);
+  // the targets come from the training rows only, so a left-out rating never reaches its fold
   const ridgeFit = idx =>
     ridge(
       idx.map(j => X[j]),
-      idx.map(j => H[j]),
+      fitLabels(
+        idx.map(j => rows[j].entry),
+        timeWeight,
+        ratingWeight,
+      ),
       lambda,
       idx.map(j => W[j]),
     );
@@ -338,8 +356,11 @@ function fit({ name, features, lambda, cutsMode }) {
     looGrade.push(capGradeBySize(gradeAt(loo[i], cuts), r.n));
   });
 
+  const nTimed = rows.filter(r => solveSeconds(r.entry)).length;
   console.log(
-    `n=${n} rated puzzles (${nUnsure} unsure, counted at weight ${UNSURE_WEIGHT}), features=${features.join(',')}, lambda=${lambda}`,
+    `n=${n} rated puzzles (${nUnsure} unsure, counted at weight ${UNSURE_WEIGHT}), ` +
+      `features=${features.join(',')}, lambda=${lambda}, ` +
+      `timeWeight=${timeWeight} (${nTimed} timed)`,
   );
   report(
     'predict-median baseline',
@@ -383,7 +404,7 @@ function fit({ name, features, lambda, cutsMode }) {
     'badges produced (LOO), grades 0..5:',
     [0, 1, 2, 3, 4, 5].map(g => looGrade.filter(v => v === g).length).join(' / '),
   );
-  const w = ridge(X, H, lambda, W);
+  const w = ridgeFit(rows.map((_, j) => j));
   const finalPred = X.map(x => dot(x, w));
   const cuts = fitCuts(finalPred, H, cutWeights(H, W), cutsMode).map(c => +c.toFixed(4));
   // The block is written in the shape Biome prints (format:check, check-width.js): `fit` always
@@ -407,7 +428,7 @@ export const ${name} = {
     looRho: ${+looStats.rho.toFixed(2)},
     looMae: ${+looStats.mae.toFixed(2)},
     cuts: '${cutsMode}',
-    looAnchors: { ${anchors} },
+    looAnchors: { ${anchors} },${timeWeight > 0 ? `\n    timeWeight: ${timeWeight},` : ''}
   },
 };
 // </${name}>`;
@@ -427,6 +448,7 @@ export const ${name} = {
       looMae: +looStats.mae.toFixed(2),
       cuts: cutsMode,
       looAnchors,
+      ...(timeWeight > 0 && { timeWeight }),
     },
   };
   return { name, block, modelOut, looStats, looGrade, loo };

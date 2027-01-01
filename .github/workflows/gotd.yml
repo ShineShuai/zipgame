@@ -24,6 +24,7 @@ on:
     paths:
       - 'demo/GameOfDay/**'
   schedule:
+    - cron: '37 0 * * *'    # right after the due time of a draft of gotd-auto
     - cron: '37 21 * * *'
   workflow_dispatch:
     inputs:
