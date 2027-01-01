@@ -26,7 +26,7 @@ import { backendsFromConfig } from '../src/platform/leaderboard.js';
 import { fetchStats } from '../src/platform/stats-client.js';
 import { parseDays, combineDays, quantile, dayList } from '../src/core/stats-merge.js';
 import { utcDateString } from '../src/features/daily.js';
-import { parse } from '../src/core/format.js';
+import { parse, dayGrade } from '../src/core/format.js';
 import { validate } from '../src/core/model.js';
 import { trapMetrics } from '../src/core/trap.js';
 import { binOf } from '../src/core/hist.js';
@@ -126,7 +126,10 @@ if (!Number.isFinite(f[BADGE]))
   );
 const hOfCandidate = id =>
   needsSolver(id) && f._capped ? undefined : predictH(byId[id].model, f[id]);
-const badge = Number.isFinite(f[BADGE]) ? { id: BADGE, h: clampH(f[BADGE]) } : null;
+// a day with a grade of its own: the value behind that badge is the author's rating
+const own = dayGrade(text),
+  badgeH = own ? (own.rating ?? own.grade) : f[BADGE];
+const badge = Number.isFinite(badgeH) ? { id: BADGE, h: clampH(badgeH) } : null;
 let picked;
 try {
   picked = pickEntries(models.ranked, hOfCandidate, badge, EXTRA_MIN_SKILL);

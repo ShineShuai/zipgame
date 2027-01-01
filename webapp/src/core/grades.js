@@ -59,6 +59,12 @@ export function gradesFromMetrics(
 // model that fits it (trap.js modelFor): the old grades were calibrated on full-square boards
 // with walls.
 export function playGradesFor(puzzle) {
+  const graded = modelGradesFor(puzzle);
+  // a Game of Day can carry the grade its author set (format.js dayGrade)
+  if (puzzle.gotdGrade == null || !graded.trap.ok) return graded;
+  return { ...graded, trap: { ...graded.trap, grade: puzzle.gotdGrade } };
+}
+function modelGradesFor(puzzle) {
   // a Pentagon puzzle: the trap grade on its own board, by the graph solver (surface/trap.js)
   if (isPentagon(puzzle)) return { trap: surfaceTrapMetrics(puzzle), legacy: null };
   const variant =

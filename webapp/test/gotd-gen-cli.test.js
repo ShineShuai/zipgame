@@ -888,18 +888,22 @@ test(
     const approved = w.say({ id, size: 7, stamp: c7.stamp, trap: c7.trap }, 2, {
       verdict: 'approve',
     });
-    const due = path.join(w.pub, '20261126.txt'); // tomorrow: too late to reject
+    const due = path.join(w.pub, '20261126.txt'); // tomorrow: too late to change
     fs.writeFileSync(due, draft('6,4'));
     const late = w.say(
       { id: puzzleId(symmetryKey(draft('6,4'))), size: 7, stamp: c7.stamp, trap: c7.trap },
-      1,
+      2,
+      { verdict: 'approve' },
     );
     w.verdicts([w.say(c7, 3), approved, late]);
     const r = w.cli('promote', '--today', '20261125');
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.match(r.stdout + r.stderr, /20261126: rejected after its due time/);
+    assert.match(r.stdout + r.stderr, /20261126: verdict after its due time/);
     assert.equal(fs.readFileSync(due, 'utf8'), draft('6,4'));
-    assert.equal(fs.readFileSync(kept, 'utf8'), draft('6,6'));
-    assert.match(fs.readFileSync(open, 'utf8'), new RegExp(`gotd ${c7.id} `));
+    // the rating becomes the shown grade, of a kept draft and of a newly published day
+    assert.equal(fs.readFileSync(kept, 'utf8'), `${draft('6,6')}# grade 2 from rating 2\n`);
+    const published = fs.readFileSync(open, 'utf8');
+    assert.match(published, new RegExp(`gotd ${c7.id} `));
+    assert.match(published, /^# grade 3 from rating 3$/m);
   },
 );

@@ -12,12 +12,17 @@ import { FAST, SLOW } from '../harness.js';
 import { readFileSync } from 'node:fs';
 import { makePuzzle } from '../../src/core/model.js';
 import { setWallId } from '../../src/core/edges.js';
-import { serialize, parse, commentTimes } from '../../src/core/format.js';
+import { serialize, parse, commentTimes, dayGrade, withDayGrade } from '../../src/core/format.js';
+import { playGradesFor } from '../../src/core/grades.js';
 import { symmetryKey, ratingKey, transformPuzzle } from '../../src/core/ratings-io.js';
 import { runSync } from '../../src/core/run.js';
 import { generateTargeted } from '../../src/core/gen/target.js';
 import { TRAP_MODEL } from '../../src/core/trap.js';
-import { utcDayNumber, dateOfDay as dailyDateOfDay } from '../../src/features/daily.js';
+import {
+  utcDayNumber,
+  dateOfDay as dailyDateOfDay,
+  fetchGameOfDayFor,
+} from '../../src/features/daily.js';
 import {
   CYCLE_DAYS,
   SIZE_BAG,
@@ -2063,7 +2068,7 @@ test(
     const text = publishedText(p, c, verdict(c, 3, { playS: 95.46, takebacks: 4 }));
     assert.ok(
       text.includes(
-        '# gotd 000000000007 gen a6-x made-for 20261122 model-grade 3 score 2.265\n# review human 3 solved yes takebacks 4\nsize 7',
+        '# gotd 000000000007 gen a6-x made-for 20261122 model-grade 3 score 2.265\n# grade 3 from rating 3\n# review human 3 solved yes takebacks 4\nsize 7',
       ),
       text,
     );
@@ -2121,7 +2126,9 @@ test(
     ];
     const carried = publishedText(p, c, verdict(c, 3), origin);
     assert.ok(
-      carried.includes(`score 2.265\n# ${origin[0]}\n# ${origin[1]}\n# review human 3`),
+      carried.includes(
+        `score 2.265\n# ${origin[0]}\n# ${origin[1]}\n# grade 3 from rating 3\n# review human 3`,
+      ),
       carried,
     );
     assert.deepStrictEqual(
@@ -2136,6 +2143,7 @@ test(
         .filter(l => l.startsWith('# seed')).length,
       1,
     );
+    assert.strictEqual(dayGrade(unrated), null, 'no rating: the model grade stays');
   },
 );
 
@@ -2203,4 +2211,24 @@ test('gotd harvest: a row that is already there learns how it was played', FAST,
   const v = verdict(real(key), 3, { key, solved: false, playS: 80, takebacks: 2 });
   const h = harvestRatings([v], [{ key, human: 3, lo: 3, hi: 3 }]);
   assert.deepStrictEqual(h.fill, [{ key, playS: 80, takebacks: 2, gaveUp: true, at: v.at }]);
+});
+
+test("a day file's own grade reaches the player's badge", FAST, async () => {
+  const text = withDayGrade(`${boardText}\n`, 2.75);
+  assert.deepStrictEqual(dayGrade(text), { grade: 2, rating: 2.75 });
+  assert.deepStrictEqual(dayGrade(withDayGrade(text, 4)), { grade: 4, rating: 4 });
+  assert.strictEqual(withDayGrade(text, 4).split('# grade').length, 2, 'one line');
+  assert.strictEqual(dayGrade(boardText), null);
+
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(withDayGrade(text, 4.75));
+  try {
+    const p = await fetchGameOfDayFor('20270102'),
+      own = playGradesFor(p).trap,
+      model = playGradesFor(parse(boardText)).trap;
+    assert.deepStrictEqual([own.grade, own.predicted], [4, model.predicted]);
+    assert.notStrictEqual(model.grade, 4, 'the model says otherwise');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

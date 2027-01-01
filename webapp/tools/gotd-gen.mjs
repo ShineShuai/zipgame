@@ -47,7 +47,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parse, commentTimes } from '../src/core/format.js';
+import { parse, commentTimes, dayGrade, withDayGrade } from '../src/core/format.js';
 import { addRepeats } from '../src/core/rating-stats.js';
 import { validate } from '../src/core/model.js';
 import {
@@ -71,6 +71,7 @@ import {
   vetCandidate,
   makeCandidate,
   autoAttempt,
+  notDue,
 } from '../src/core/gotd-gen.js';
 import { dayOfDate, dateOfDay, sizeForDay, SIZE_BAG } from '../src/core/gotd-schedule.js';
 import {
@@ -505,6 +506,24 @@ function auto() {
 }
 
 // ---- promote ----
+// An approved day's rating, rounded down, is the grade players see, on every day not due yet.
+// A verdict that comes too late to change its day is reported.
+function applyRatings(days, verdicts, today, dry) {
+  const byId = new Map(verdicts.map(v => [v.id, v]));
+  for (const r of days) {
+    const date = !r.error && dateOf(r.file);
+    const v = date && dayOfDate(date) >= today && byId.get(puzzleId(r.symKey));
+    if (!v) continue;
+    const approved = v.verdict === 'approve',
+      regrade = approved && v.human !== undefined && dayGrade(r.text)?.rating !== v.human;
+    if (regrade && notDue(date, today)) {
+      console.log(`grade: ${date} -> ${Math.floor(v.human)} (rated ${v.human})`);
+      if (!dry) fs.writeFileSync(r.file, withDayGrade(r.text, v.human));
+    } else if (regrade || (!approved && !notDue(date, today) && autoAttempt(r.text) !== null)) {
+      note('warning', `${date}: verdict after its due time, the day stays as it is`);
+    }
+  }
+}
 function promote() {
   const today = dayArg('today', todayUtc()),
     dry = flag('dry-run');
@@ -608,12 +627,13 @@ function promote() {
       .map(r => ({ date: dateOf(r.file), from: autoAttempt(r.text) + 1 }));
   if (redo.length) out.failed.push(...writeDays(redo, distinctOf(published)(applied), dry).failed);
   const isDraftDay = new Set(drafts.map(r => dateOf(r.file)));
-  for (const r of published) {
-    const date = !r.error && dateOf(r.file);
-    if (!date || isDraftDay.has(date) || autoAttempt(r.text) === null) continue;
-    if (dayOfDate(date) >= today && rejected.has(puzzleId(r.symKey)))
-      note('warning', `${date}: rejected after its due time, it stays`);
-  }
+  const written = new Set([...out.published, ...redo].map(p => p.date));
+  applyRatings(
+    published.filter(r => !written.has(dateOf(r.file))),
+    verdicts,
+    today,
+    dry,
+  );
   out.missing = plan().filter(p => !p.id && !isDraftDay.has(p.date));
   for (const m of out.missing)
     console.log(`open: ${m.date} ${m.size}x${m.size}: no approved candidate`);

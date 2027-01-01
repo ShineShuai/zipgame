@@ -244,11 +244,13 @@ export function mountGotdReview(
         : `${took} Rate how hard it was; your earlier rating stays hidden.`;
     } else if (sel) {
       const r = ratingFromSelection(sel);
+      const shown = `If approved, players see grade ${Math.floor(r.human)}.`;
       el('rateText').textContent =
-        `Rated ${describeRating(r)}${sel.unsure ? ' · unsure' : ''}: suggests ${decide(r)} (Hard = ${APPROVE_MIN} or more). You decide.`;
+        `Rated ${describeRating(r)}${sel.unsure ? ' · unsure' : ''}: suggests ${decide(r)} ` +
+        `(Hard = ${APPROVE_MIN} or more). ${shown} You decide.`;
     } else
       el('rateText').textContent =
-        `${took} Rate how hard it was (optional; a rating, also of a puzzle you reject, becomes a label for the grading fit), then Approve, Reject or Skip.`;
+        `${took} Rate how hard it was (optional: it sets the shown grade, rounded down, and labels the grading fit, also for a reject), then Approve, Reject or Skip.`;
   }
 
   async function saveLocal() {
